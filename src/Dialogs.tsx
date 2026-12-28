@@ -1,0 +1,319 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import {
+  Check,
+  ChevronRight,
+  CircleAlert,
+  History,
+  Laptop,
+  Pencil,
+  Plus,
+  Trash2,
+  X,
+  Globe,
+  Server,
+  Folder,
+  RotateCcw,
+} from 'lucide-react'
+import { providers, type Service } from './engine'
+import type { Project, Revision, Mode } from './model'
+
+export function Dialog({
+  title,
+  onClose,
+  children,
+}: {
+  title: string
+  onClose: () => void
+  children: ReactNode
+}) {
+  const ref = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const d = ref.current!
+    d.showModal()
+    return () => d.close()
+  }, [])
+  return (
+    <dialog
+      ref={ref}
+      onCancel={onClose}
+      onClick={(e) => {
+        if (e.target === ref.current) onClose()
+      }}
+      aria-label={title}
+    >
+      <div className="dialog-inner">
+        <div className="dialog-title">
+          <h2>{title}</h2>
+          <button className="icon" aria-label="关闭" onClick={onClose}>
+            <X />
+          </button>
+        </div>
+        {children}
+      </div>
+    </dialog>
+  )
+}
+
+export function Settings({
+  service,
+  models,
+  onSave,
+  close,
+}: {
+  service: Service
+  models: string[]
+  onSave: (s: Service) => void
+  close: () => void
+}) {
+  const [s, set] = useState(service)
+  const modes: { id: Mode; label: string; icon: ReactNode; sub: string }[] = [
+    { id: 'local', label: '本地引擎', icon: <Laptop />, sub: '离线规则生成 · 五类应用与样式调整' },
+    ...(models.length
+      ? [{ id: 'cloud' as const, label: '服务端模型', icon: <Server />, sub: models.join(' / ') }]
+      : []),
+    { id: 'direct', label: '连接大模型', icon: <Globe />, sub: '自带 API Key · 自由生成与多轮修改' },
+  ]
+  return (
+    <Dialog title="模型设置" onClose={close}>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
+          onSave(s.mode === 'direct' ? s : { ...s, key: '' })
+        }}
+      >
+        {modes.map((m) => (
+          <button
+            type="button"
+            className={'choice ' + (s.mode === m.id ? 'selected' : '')}
+            key={m.id}
+            onClick={() => set({ ...s, mode: m.id })}
+          >
+            {m.icon}
+            <span>
+              <b>{m.label}</b>
+              <small>{m.sub}</small>
+            </span>
+            {s.mode === m.id && <Check />}
+          </button>
+        ))}
+        {s.mode === 'local' && (
+          <p className="muted">
+            在浏览器内匹配旅行、看板、专注、记账或习惯打卡模板，不调用大模型。双方案模式会生成两种排版。
+          </p>
+        )}
+        {s.mode === 'cloud' && (
+          <p className="muted">需求与当前版本源码会发送给本站配置的模型。双方案模式会分别请求两次。</p>
+        )}
+        {s.mode === 'direct' && (
+          <div className="options">
+            <label>
+              模型服务
+              <select
+                value={s.provider}
+                onChange={(e) =>
+                  set({ ...s, provider: e.target.value as Service['provider'], key: '', a: '', b: '' })
+                }
+              >
+                {Object.keys(providers).map((p) => (
+                  <option key={p}>{p}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              API Key
+              <input
+                autoComplete="off"
+                type="password"
+                required
+                value={s.key}
+                onChange={(e) => set({ ...s, key: e.target.value })}
+                placeholder="仅当前页面有效"
+              />
+            </label>
+            <label>
+              模型 A
+              <input
+                required
+                value={s.a}
+                onChange={(e) => set({ ...s, a: e.target.value })}
+                placeholder="填写服务商提供的模型 ID"
+              />
+            </label>
+            <label>
+              模型 B（可选）
+              <input
+                value={s.b}
+                onChange={(e) => set({ ...s, b: e.target.value })}
+                placeholder="留空将使用模型 A 的另一种设计"
+              />
+            </label>
+            <p className="muted">
+              仅在本页内存中使用密钥，刷新即清除。生成时浏览器会向 {new URL(providers[s.provider]).hostname}{' '}
+              发送密钥、需求与当前源码，可能产生费用。双方案会发出两个请求。需要服务商允许浏览器跨域访问。
+            </p>
+          </div>
+        )}
+        <button className="primary full" disabled={s.mode === 'direct' && !(s.key.trim() && s.a.trim())}>
+          应用设置
+        </button>
+      </form>
+    </Dialog>
+  )
+}
+export function Projects({
+  projects,
+  selected,
+  select,
+  rename,
+  remove,
+  create,
+  close,
+}: {
+  projects: Project[]
+  selected: string
+  select: (p: Project) => void
+  rename: (p: Project, value: string) => void
+  remove: (p: Project) => void
+  create: () => void
+  close: () => void
+}) {
+  const [edit, setEdit] = useState(''),
+    [name, setName] = useState(''),
+    [del, setDel] = useState('')
+  return (
+    <Dialog title="我的项目" onClose={close}>
+      <button className="primary full" onClick={create}>
+        <Plus />
+        新建项目
+      </button>
+      <div className="list">
+        {projects.map((p) => (
+          <div key={p.id} className={'project ' + (p.id === selected ? 'highlight' : '')}>
+            {edit === p.id ? (
+              <form
+                className="row"
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  if (name.trim()) {
+                    rename(p, name.trim())
+                    setEdit('')
+                  }
+                }}
+              >
+                <input
+                  aria-label="项目名称"
+                  autoFocus
+                  maxLength={48}
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                />
+                <button className="icon" aria-label="保存名称">
+                  <Check />
+                </button>
+                <button type="button" className="icon" onClick={() => setEdit('')} aria-label="取消">
+                  <X />
+                </button>
+              </form>
+            ) : del === p.id ? (
+              <div className="row">
+                <CircleAlert />
+                <span>删除项目和所有版本？</span>
+                <button onClick={() => setDel('')}>取消</button>
+                <button
+                  className="danger"
+                  onClick={() => {
+                    remove(p)
+                    setDel('')
+                  }}
+                >
+                  确认删除
+                </button>
+              </div>
+            ) : (
+              <>
+                <button className="project-main" onClick={() => select(p)}>
+                  <Folder />
+                  <span>
+                    <b>{p.name}</b>
+                    <small>{p.versions.length} 个版本</small>
+                  </span>
+                </button>
+                <button
+                  className="icon"
+                  aria-label="重命名"
+                  onClick={() => {
+                    setEdit(p.id)
+                    setName(p.name)
+                    setDel('')
+                  }}
+                >
+                  <Pencil />
+                </button>
+                <button
+                  className="icon"
+                  aria-label="删除项目"
+                  onClick={() => {
+                    setDel(p.id)
+                    setEdit('')
+                  }}
+                >
+                  <Trash2 />
+                </button>
+              </>
+            )}
+          </div>
+        ))}
+      </div>
+      <p className="muted">项目及预览数据保存在当前浏览器中，清除网站数据后无法恢复。</p>
+    </Dialog>
+  )
+}
+export function HistoryList({
+  project,
+  choose,
+  close,
+}: {
+  project: Project
+  choose: (n: number) => void
+  close: () => void
+}) {
+  const list = project.versions
+  const parent = (rev: Revision) =>
+    rev.parent ? list.findIndex((v) => v.files.some((f) => f.id === rev.parent)) + 1 : 0
+  return (
+    <Dialog title="版本历史" onClose={close}>
+      <p className="muted">回到任意版本继续创作。已有版本和其中的应用数据会保留。</p>
+      <div className="list">
+        {[...list].reverse().map((v, i) => {
+          const idx = list.length - 1 - i,
+            now = project.active === idx
+          return (
+            <button
+              className={'version ' + (now ? 'highlight' : '')}
+              key={v.id}
+              onClick={() => choose(idx)}
+            >
+              {now ? <History /> : <RotateCcw />}
+              <span>
+                <b>
+                  v{idx + 1} {now ? ' · 当前版本' : ''}
+                </b>
+                <small>
+                  {new Date(v.time).toLocaleString('zh-CN', {
+                    month: 'short',
+                    day: 'numeric',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })}
+                  {parent(v) ? ' · 基于 v' + parent(v) : ''}
+                </small>
+                <em>{v.prompt}</em>
+              </span>
+              <ChevronRight />
+            </button>
+          )
+        })}
+      </div>
+    </Dialog>
+  )
+}

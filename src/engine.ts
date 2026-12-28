@@ -1,0 +1,252 @@
+import {
+  type AppFile,
+  type Kind,
+  type Options,
+  type Variant,
+  type Mode,
+  kinds,
+  labels,
+  uid,
+  ideas,
+  blank,
+  type Project,
+} from './model'
+import { travel } from './travel'
+import { recipe } from './recipes'
+
+const vocabulary: Record<Kind, string> = {
+  travel: '富士山 旅行 旅程 行程 旅途 日游 自由行 旅游 出游 日本 河口湖 攻略 travel trip itinerary fuji',
+  board:
+    '看板 项目 进度 项目管理 任务管理 任务清单 待办 代办 优先级 拖拽 协作 截止日期 todo todos kanban board tasks',
+  focus: '番茄钟 番茄工作法 番茄计时 专注 计时器 倒计时 自习钟 工作钟 定时器 学习计时 focus pomodoro timer',
+  budget:
+    '记账 记帐 账本 账单 开销 开支 消费 支出 花销 花费 理财 收支 预算 财务 随手记 收入 budget expenses finance spending',
+  tracker:
+    '习惯 打卡 每日 目标 清单 追踪 养成 早起 运动 喝水 阅读 心愿 睡眠 签到 记录器 每天 坚持 tracker habit habits checklist',
+}
+
+// Character n-grams work across Chinese word boundaries. Rank by term specificity.
+const tokens = (text: string) => {
+  const set = new Set<string>()
+  for (const word of text.toLowerCase().match(/[a-z]+|[\u3400-\u9fff]+/g) ?? []) {
+    if (/^[a-z]/.test(word)) set.add(word)
+    else
+      for (let i = 0; i < word.length; i++)
+        for (let n = 2; n <= 4 && n + i <= word.length; n++) set.add(word.slice(i, i + n))
+  }
+  return set
+}
+const corpus = kinds.map((k) => tokens(vocabulary[k]))
+export function classify(prompt: string): Kind | undefined {
+  const terms = tokens(prompt)
+  const scores = corpus.map((termsOfKind, i) => {
+    let score = 0
+    for (const t of terms)
+      if (termsOfKind.has(t)) {
+        const df = corpus.filter((c) => c.has(t)).length
+        score += (1 + Math.log(kinds.length / df)) * (vocabulary[kinds[i]].split(' ').includes(t) ? 2 : 0.6)
+      }
+    return score
+  })
+  const best = Math.max(...scores)
+  return best >= 3 ? kinds[scores.indexOf(best)] : undefined
+}
+const palette: Record<string, string> = {
+  蓝: '#3167df',
+  紫: '#8152d9',
+  红: '#d33b46',
+  绿: '#148766',
+  青: '#008998',
+  橙: '#e06a24',
+  粉: '#d95291',
+  黄: '#bd8500',
+  黑: '#353642',
+  靛: '#504bc2',
+  棕: '#956044',
+}
+const dark = /深色|暗色|暗黑|夜间|黑暗|黑色背景|dark/i
+const light = /浅色|日间|亮色|明亮|白色背景|light/i
+const alt = /换.*布局|另一种布局|改变布局|切换布局|更换排版|换个排版/
+const resize = /大字|放大|字体.*大|更大|小字|缩小|字体.*小/
+const radius = /直角|圆角/
+const changeName =
+  /(?:标题|名字|名称|命名|改名|名叫|起名|叫做|叫)\s*(?:改成|换成|改为|设为|设置为|为|成|是|叫|[:：])?\s*[“「『"'《]?([^，。！？\n”」』"'》,!?]{1,30})/
+function plan(prompt: string, previous: AppFile | undefined, variant: Variant, dual: boolean) {
+  const title = prompt.match(changeName)?.[1]?.trim()
+  const color =
+    prompt.match(/#[0-9a-f]{6}\b/i)?.[0] ?? palette[prompt.match(/([蓝紫红绿青橙粉黄黑靛棕])色/)?.[1] ?? '']
+  const style = !!(
+    title ||
+    color ||
+    dark.test(prompt) ||
+    light.test(prompt) ||
+    alt.test(prompt) ||
+    resize.test(prompt) ||
+    radius.test(prompt)
+  )
+  const prior = previous?.kind
+  const detected = classify(prompt.replace(changeName, ''))
+  const isEdit = !!prior && /改成|改为|调到|改到|换成|再加|设为|增加|添加|调整/.test(prompt)
+  const kind =
+    prior && (style || !detected || isEdit) && !/新建|重新做|做一个|生成一个|创建一个/.test(prompt)
+      ? prior
+      : detected
+  if (!kind || (previous && !prior && !detected))
+    throw Error(
+      '本地引擎支持旅行、看板、专注、记账和打卡。试试示例，或在模型设置中连接大模型来生成其他应用。',
+    )
+  const same = previous?.kind === kind
+  const options: Options = same ? { ...previous.opts } : { variant }
+  if (same && !style && !detected && !/\d|[一二三四五六七八九十]天|[一二三四五六七八九十]日/.test(prompt))
+    throw Error('这项修改需要连接模型。本地可以改主题色、深浅模式、标题、字号或布局。')
+  if (title) options.title = title
+  if (color) options.accent = color
+  if (dark.test(prompt) || light.test(prompt)) options.dark = dark.test(prompt)
+  if (radius.test(prompt)) options.square = prompt.includes('直角')
+  if (resize.test(prompt)) options.scale = /缩小|小字|字体.*小/.test(prompt) ? 0.92 : 1.12
+  if (dual) options.variant = variant
+  else if (alt.test(prompt)) options.variant = options.variant === 'A' ? 'B' : 'A'
+  if (!same) options.prompt = prompt
+  else if (!style || /\d+\s*(天|日|分|元)/.test(prompt)) {
+    // Keep other parameters (e.g. trip date or break duration) across targeted edits.
+    if (kind === 'travel' || kind === 'budget' || kind === 'focus') {
+      const part =
+        kind === 'focus' && !/专注|番茄|休息|工作|学习|暂停|放松/.test(prompt) && /\d+\s*分/.test(prompt)
+          ? '专注 ' + prompt.match(/\d+\s*分/)![0]
+          : prompt
+      options.prompt = [options.prompt, part].join('\n').slice(-4000)
+    } else options.prompt = prompt
+  }
+  return { kind, options }
+}
+function localFile(kind: Kind, opts: Options): AppFile {
+  let html = kind === 'travel' ? travel(opts) : recipe(kind, opts)
+  if (opts.scale || opts.square)
+    html = html.replace(
+      /<\/head>/i,
+      '<style>' +
+        (opts.scale ? 'body{zoom:' + opts.scale + '}' : '') +
+        (opts.square ? 'button,input,article,section,main,div{border-radius:3px!important}' : '') +
+        '</style></head>',
+    )
+  const title =
+    opts.title ||
+    new DOMParser()
+      .parseFromString(html, 'text/html')
+      .title.split(/[·|–—]/)[0]
+      .trim() ||
+    labels[kind]
+  return { id: uid(), kind, opts, html, model: '本地引擎', title: title.slice(0, 40) }
+}
+
+export const providers = {
+  DeepSeek: 'https://api.deepseek.com/v1/chat/completions',
+  OpenAI: 'https://api.openai.com/v1/chat/completions',
+  SiliconFlow: 'https://api.siliconflow.cn/v1/chat/completions',
+}
+export type Service = { mode: Mode; provider: keyof typeof providers; key: string; a: string; b: string }
+export const defaults: Service = { mode: 'local', provider: 'DeepSeek', key: '', a: 'deepseek-chat', b: '' }
+export async function config(): Promise<string[]> {
+  if (location.hostname.endsWith('.github.io')) return []
+  try {
+    const response = await fetch('./api/config', { signal: AbortSignal.timeout(4500) })
+    if (!response.ok) return []
+    const body = await response.json()
+    return body.available ? body.models : []
+  } catch {
+    return []
+  }
+}
+const system =
+  '你是资深产品设计师与前端开发者。根据用户需求输出完整可独立运行的单文件 HTML，以 <!DOCTYPE html> 开始。不要 Markdown 或解释。精致、响应式、可直接操作的产品界面，内联 CSS 和原生 JS，内联 SVG 或 CSS 插图，使用 localStorage 保存数据，禁用外部资源、网络请求、导航、弹窗、表单跳转和 eval。若已有源码，保留功能、存储键与用户未要求改变的细节。页面语言默认简体中文。'
+async function remote(
+  prompt: string,
+  previous: AppFile | undefined,
+  variant: Variant,
+  service: Service,
+  signal: AbortSignal,
+): Promise<AppFile> {
+  const direct = service.mode === 'direct'
+  let model = variant === 'B' && service.b.trim() ? service.b.trim() : service.a.trim()
+  const source = previous?.html
+  const body = direct
+    ? {
+        model,
+        messages: [
+          {
+            role: 'system',
+            content:
+              system +
+              (variant === 'B'
+                ? '采用有辨识度的非对称卡片布局、暖色和醒目的主操作。'
+                : '采用清爽现代的分栏布局、克制的中性色与精致留白。'),
+          },
+          { role: 'user', content: (source ? '现有源码：\n' + source + '\n\n' : '') + '需求：' + prompt },
+        ],
+        stream: false,
+      }
+    : { prompt, variant, previous: source }
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+  if (direct) headers.Authorization = 'Bearer ' + service.key.trim()
+  const response = await fetch(direct ? providers[service.provider] : './api/generate', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(body),
+    signal: AbortSignal.any([signal, AbortSignal.timeout(105000)]),
+    redirect: 'error',
+    credentials: 'omit',
+  })
+  const result = await response.json().catch(() => null)
+  if (!response.ok)
+    throw Error(
+      !direct && typeof result?.error === 'string'
+        ? result.error
+        : '模型请求失败（' + response.status + '），请检查密钥、模型名称或额度。',
+    )
+  const raw = direct ? result?.choices?.[0]?.message?.content : result?.html
+  const html =
+    typeof raw === 'string' ? raw.match(/(?:<!doctype html>\s*)?<html[\s\S]*?<\/html>/i)?.[0] : undefined
+  if (!html || !/<script[\s>]/i.test(html) || new Blob([html]).size > 262144)
+    throw Error('返回的网页不完整、没有交互脚本或过大，请简化需求后重试。')
+  // Parse titles in an inert template. Detached HTML documents can still fetch subresources.
+  const template = document.createElement('template')
+  template.innerHTML = html
+  const title =
+    template.content.querySelector('title')?.textContent?.trim().slice(0, 40) || prompt.slice(0, 16)
+  return { id: uid(), opts: { variant }, title, html, model: direct ? model : result.model }
+}
+export async function generate(
+  prompt: string,
+  previous: AppFile | undefined,
+  variant: Variant,
+  dual: boolean,
+  service: Service,
+  signal: AbortSignal,
+) {
+  if (service.mode !== 'local') return remote(prompt, previous, variant, service, signal)
+  signal.throwIfAborted()
+  const { kind, options } = plan(prompt, previous, variant, dual)
+  const file = localFile(kind, options)
+  if (file.html === previous?.html && !dual)
+    throw Error('当前版本已经是这个样式，或本地引擎无法完成这项修改。可换个要求，或连接大模型。')
+  return file
+}
+export function seed(): Project {
+  const prompt = ideas.travel
+  const files = (['A', 'B'] as const).map((variant) => localFile('travel', { variant, prompt }))
+  return {
+    ...blank(),
+    name: '富士山漫游记',
+    active: 0,
+    versions: [
+      {
+        prompt,
+        files,
+        chosen: 0,
+        id: uid(),
+        time: Date.now(),
+        summary: '做好了两版旅行手帐。你可以切换日期、编辑行程，游览后点一下打卡。改动会自动保存在本机。',
+      },
+    ],
+  }
+}
