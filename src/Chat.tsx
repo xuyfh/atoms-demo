@@ -74,6 +74,20 @@ function Message({
         </span>
         <ArrowUpRight />
       </button>
+      {rev.files.some((f) => f.issues) && (
+        <details className="checks">
+          <summary>
+            {rev.files.some((f) => f.issues?.length) ? '试运行发现问题' : '已在桌面和手机宽度试运行'}
+            {rev.files.some((f) => f.repaired) ? ' · 已修复' : ''}
+          </summary>
+          <div>在 960px 和 375px 宽度检查启动报错、常用交互控件和页面横向溢出。具体操作仍需手动试用。</div>
+          {rev.files.map((f) => (
+            <div key={f.id}>
+              方案 {f.opts.variant} · {f.issues?.length ? f.issues.join('、') : '未发现上述问题'}
+            </div>
+          ))}
+        </details>
+      )}
     </article>
   )
 }

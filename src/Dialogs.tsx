@@ -147,9 +147,17 @@ export function Settings({
                 placeholder="留空将使用模型 A 的另一种设计"
               />
             </label>
+            <label className="repair">
+              <input
+                type="checkbox"
+                checked={!!s.repair}
+                onChange={(e) => set({ ...s, repair: e.target.checked })}
+              />
+              试运行发现问题时自动修复一次
+            </label>
             <p className="muted">
               仅在本页内存中使用密钥，刷新即清除。生成时浏览器会向 {new URL(providers[s.provider]).hostname}{' '}
-              发送密钥、需求与当前源码，可能产生费用。双方案会发出两个请求。需要服务商允许浏览器跨域访问。
+              发送密钥、需求与当前源码，可能产生费用。双方案会发出两个请求，开启修复后每个方案最多增加一次计费请求。需要服务商允许浏览器跨域访问。
             </p>
           </div>
         )}

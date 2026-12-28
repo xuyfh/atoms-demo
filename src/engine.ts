@@ -1,3 +1,4 @@
+import { check } from './sandbox'
 import {
   type AppFile,
   type Kind,
@@ -144,7 +145,14 @@ export const providers = {
   OpenAI: 'https://api.openai.com/v1/chat/completions',
   SiliconFlow: 'https://api.siliconflow.cn/v1/chat/completions',
 }
-export type Service = { mode: Mode; provider: keyof typeof providers; key: string; a: string; b: string }
+export type Service = {
+  repair?: boolean
+  mode: Mode
+  provider: keyof typeof providers
+  key: string
+  a: string
+  b: string
+}
 export const defaults: Service = { mode: 'local', provider: 'DeepSeek', key: '', a: 'deepseek-chat', b: '' }
 export async function config(): Promise<string[]> {
   if (location.hostname.endsWith('.github.io')) return []
@@ -167,7 +175,7 @@ async function remote(
   signal: AbortSignal,
 ): Promise<AppFile> {
   const direct = service.mode === 'direct'
-  let model = variant === 'B' && service.b.trim() ? service.b.trim() : service.a.trim()
+  const model = variant === 'B' && service.b.trim() ? service.b.trim() : service.a.trim()
   const source = previous?.html
   const body = direct
     ? {
@@ -223,13 +231,29 @@ export async function generate(
   service: Service,
   signal: AbortSignal,
 ) {
-  if (service.mode !== 'local') return remote(prompt, previous, variant, service, signal)
+  if (service.mode !== 'local') {
+    const candidate = await check(await remote(prompt, previous, variant, service, signal), signal)
+    if (!candidate.issues.length || service.mode !== 'direct' || !service.repair) return candidate
+    try {
+      const feedback =
+        '原需求：' +
+        prompt +
+        '。请保留已实现的功能，修复浏览器试运行发现的问题：' +
+        candidate.issues.join('，') +
+        '。'
+      const revised = await check(await remote(feedback, candidate, variant, service, signal), signal)
+      if (revised.issues.length < candidate.issues.length) return { ...revised, repaired: true }
+    } catch {
+      signal.throwIfAborted()
+    }
+    return candidate
+  }
   signal.throwIfAborted()
   const { kind, options } = plan(prompt, previous, variant, dual)
   const file = localFile(kind, options)
   if (file.html === previous?.html && !dual)
     throw Error('当前版本已经是这个样式，或本地引擎无法完成这项修改。可换个要求，或连接大模型。')
-  return file
+  return check(file, signal)
 }
 export function seed(): Project {
   const prompt = ideas.travel

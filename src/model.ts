@@ -16,6 +16,8 @@ export interface AppFile {
   title: string
   html: string
   model: string
+  issues?: string[]
+  repaired?: boolean
   kind?: Kind
   opts: Options
 }

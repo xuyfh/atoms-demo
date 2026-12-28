@@ -17,7 +17,7 @@ try {
     await page.getByLabel('应用需求').fill(text)
     await click('发送需求')
   }
-  const frame = page.frameLocator('iframe').first()
+  const frame = page.frameLocator('.sheet iframe').first()
   await page.goto(url, { timeout: 45000 })
   await frame.getByText('富士山漫游记').waitFor()
   await frame.locator('#add').click()
@@ -28,8 +28,8 @@ try {
   await page.reload()
   await place.waitFor()
   await click('对比')
-  assert.equal(await page.locator('iframe').count(), 2)
-  assert.equal(await page.frameLocator('iframe').last().getByText('看日落 <Lake>').count(), 0)
+  assert.equal(await page.locator('.sheet iframe').count(), 2)
+  assert.equal(await page.frameLocator('.sheet iframe').last().getByText('看日落 <Lake>').count(), 0)
   await click('当前方案')
   await send('换成深色模式，标题改为「湖畔旅行」')
   await frame.locator('html.dark').waitFor({ state: 'attached' })
@@ -40,7 +40,7 @@ try {
   await frame.getByText('富士山漫游记').waitFor()
   await place.waitFor()
   await click('手机预览')
-  assert.ok((await page.locator('iframe').boundingBox()).width <= 390)
+  assert.ok((await page.locator('.sheet iframe').boundingBox()).width <= 390)
   await click('桌面预览')
   await click('代码')
   assert.match(await page.locator('pre').innerText(), /localStorage/)
@@ -51,7 +51,14 @@ try {
   await send('做一个项目看板，任务：排期、设计、上线')
   await frame.getByText('排期', { exact: true }).waitFor()
   await click('采用此方案')
+  await page.locator('.comparing').waitFor({ state: 'detached' })
   await frame.locator('html.B').waitFor({ state: 'attached' })
+  // The chosen frame replaces both comparison frames. Wait for a paint in the new browsing context.
+  await frame
+    .locator('body')
+    .evaluate(
+      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+    )
   await frame.getByText('新建任务', { exact: true }).click()
   await frame.locator('input[name=title]').fill('集成验收')
   await frame.locator('#submit').click()
@@ -108,12 +115,15 @@ try {
   console.log('PASS · 五种本地应用、项目切换、未支持需求反馈、移动端')
   await page.setViewportSize({ width: 1360, height: 820 })
   const requests = []
+  let breakLayout = false
   // No real credentials or provider traffic. Check direct mode and its sandbox via a local response.
   await page.route('https://api.deepseek.com/**', async (route) => {
     const data = route.request().postDataJSON()
     requests.push(data)
     const content =
-      '<!doctype html><html><head><title>测试</title></head><body><button>计数</button><script>const b=document.querySelector("button");b.onclick=()=>{b.textContent="完成";localStorage.setItem("counter","1")};if(localStorage.getItem("counter"))b.textContent="完成"</script></body></html>'
+      breakLayout && !data.messages.at(-1).content.includes('浏览器试运行发现的问题')
+        ? '<!doctype html><html><body><button style="width:850px">太宽</button><script>localStorage.setItem("test-only","1")</script></body></html>'
+        : '<!doctype html><html><head><title>测试</title></head><body><button>计数</button><script>const b=document.querySelector("button");b.onclick=()=>{b.textContent="完成";localStorage.setItem("counter","1")};if(localStorage.getItem("counter"))b.textContent="完成"</script></body></html>'
     await route.fulfill({ json: { choices: [{ message: { content } }] } })
   })
   await click('模型设置')
@@ -128,12 +138,23 @@ try {
   assert.equal(requests.length, 2)
   assert.ok(requests.some((x) => x.model === 'model-b'))
   assert.ok(requests.every((x) => x.messages.at(-1).content.includes('专注时光')))
+  await click('模型设置')
+  await page.getByRole('checkbox').check()
+  await click('应用设置')
+  await click('双方案')
+  breakLayout = true
+  await send('修复窄屏显示')
+  await page.getByText(/已在桌面和手机宽度试运行.*已修复/).waitFor()
+  assert.equal(requests.length, 4)
+  assert.ok(requests[3].messages.at(-1).content.includes('375px 宽度下有横向溢出'))
+  assert.ok(!requests[3].messages.at(-1).content.includes('960px 宽度下有横向溢出'))
+  assert.equal(await page.evaluate(() => JSON.stringify(localStorage).includes('test-only')), false)
   await page.reload()
   await frame.getByText('完成').waitFor()
   assert.equal(await page.getByLabel('选择模型').innerText(), '本地引擎')
   assert.equal(await page.evaluate(() => JSON.stringify(localStorage).includes('browser-test-only')), false)
   assert.deepEqual(errors, [])
-  console.log('PASS · 模拟双模型请求、旧版源码上下文、密钥不落盘')
+  console.log('PASS · 模拟双模型请求、旧版源码上下文、窄屏诊断与单次修复、密钥不落盘')
 } finally {
   await browser.close()
 }

@@ -200,7 +200,7 @@ function App() {
         prompt,
         id: uid(),
         files,
-        chosen: 0,
+        chosen: files.findIndex((f) => f.issues?.length === 0) === 1 ? 1 : 0,
         parent: file?.id,
         time: Date.now(),
         summary: description(files, file),

@@ -1079,3 +1079,26 @@ dialog select {
     padding-top: 4px;
   }
 }
+.checks {
+  margin: 10px 2px 0;
+  color: #696b7b;
+  font-size: 12px;
+  line-height: 1.7;
+}
+.checks summary {
+  cursor: pointer;
+  width: fit-content;
+}
+.checks div {
+  margin-top: 5px;
+}
+.options label.repair {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.repair input {
+  width: auto;
+  margin: 0;
+  accent-color: var(--violet);
+}
