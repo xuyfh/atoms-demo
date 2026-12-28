@@ -82,7 +82,8 @@ async function input(req) {
   if (data === undefined) {
     data = await readJson(req.iterator({ destroyOnReturn: false }), MAX_REQUEST, invalid)
   }
-  const { prompt, previous = '', variant } = data ?? {}
+  const { prompt, previous = '', variant, provider } = data ?? {}
+  if (provider !== undefined && provider !== 'codex') throw new RequestError(400, '不支持的生成方式。')
   if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 4000) {
     throw new RequestError(400, '请填写 1 到 4000 个字符的需求。')
   }
@@ -90,7 +91,7 @@ async function input(req) {
   if (typeof previous !== 'string' || Buffer.byteLength(previous) > MAX_HTML) {
     throw new RequestError(400, '上一版 HTML 格式有误或超过了 256 KiB。')
   }
-  return { prompt: prompt.trim(), previous, variant }
+  return { prompt: prompt.trim(), previous, variant, provider }
 }
 
 const instructions = `你是一名产品设计师和前端工程师。把用户需求直接实现成可运行的单页应用。
@@ -149,6 +150,10 @@ async function complete(config, model, messages, signal) {
   const text = data?.choices?.[0]?.message?.content
   if (typeof text !== 'string') throw badResponse
   return text
+}
+
+function unwrap(text) {
+  return text
     .trim()
     .replace(/^```(?:html)?\s*/i, '')
     .replace(/\s*```$/, '')
@@ -166,7 +171,11 @@ async function generate(config, { prompt, previous, variant }, signal) {
   messages.push({ role: 'user', content: prompt })
 
   for (let attempt = 0; attempt < 2; attempt++) {
-    const html = await complete(config, model, messages, signal)
+    const html = unwrap(
+      config.cli
+        ? await config.cli(messages, signal, previous)
+        : await complete(config, model, messages, signal),
+    )
     const oversized = Buffer.byteLength(html) > MAX_HTML
     const problem = oversized ? '请精简代码，完整文件不能超过 256 KiB。' : issue(html)
     if (!problem) return { html, model }
@@ -180,8 +189,29 @@ async function generate(config, { prompt, previous, variant }, signal) {
 const starts = []
 let active = 0
 
-async function run(req, res, config) {
+function localRequest(req) {
+  const { socket, headers } = req
+  return (
+    socket.localAddress === '127.0.0.1' &&
+    socket.remoteAddress === '127.0.0.1' &&
+    headers.host === '127.0.0.1:' + socket.localPort &&
+    !Object.keys(headers).some((name) => name === 'forwarded' || name.startsWith('x-forwarded-'))
+  )
+}
+
+async function run(req, res, config, cli) {
   const request = await input(req)
+  if (request.provider === 'codex') {
+    if (
+      !cli ||
+      !localRequest(req) ||
+      req.headers.origin !== 'http://' + req.headers.host ||
+      req.headers['sec-fetch-site'] !== 'same-origin'
+    ) {
+      throw new RequestError(403, '请从本机 Codex 工作台发起请求。')
+    }
+    config = { primary: 'Codex CLI', alternate: 'Codex CLI', cli }
+  }
   if (!config) throw new RequestError(503, '尚未配置在线模型，请使用本地模式。')
   if (res.destroyed) return
   const now = Date.now()
@@ -189,7 +219,7 @@ async function run(req, res, config) {
   if (active >= 4 || starts.length >= 12) throw new RequestError(429, '生成请求较多，请稍后再试。')
 
   const client = new AbortController()
-  const timeout = AbortSignal.timeout(90_000)
+  const timeout = AbortSignal.timeout(config.cli ? 600_000 : 90_000)
   const signal = AbortSignal.any([client.signal, timeout])
   const cancel = () => client.abort()
   res.once('close', cancel)
@@ -200,6 +230,8 @@ async function run(req, res, config) {
     respond(res, 200, result)
   } catch (error) {
     if (timeout.aborted) throw new RequestError(504, '生成超时，请精简需求后重试。')
+    if (config.cli && !(error instanceof RequestError))
+      throw new RequestError(502, 'Codex 生成失败，请检查 CLI 登录、网络和额度。')
     throw error
   } finally {
     active--
@@ -207,7 +239,7 @@ async function run(req, res, config) {
   }
 }
 
-export async function handleApi(req, res) {
+export async function handleApi(req, res, cli) {
   const path = req.url.split('?')[0]
   if (path !== '/api/config' && path !== '/api/generate') return false
   try {
@@ -219,10 +251,14 @@ export async function handleApi(req, res) {
     const config = settings()
     if (expected === 'GET') {
       const models = config ? [...new Set([config.primary, config.alternate])] : []
-      respond(res, 200, { available: !!config, models })
+      respond(res, 200, {
+        available: !!config,
+        models,
+        ...(cli && localRequest(req) ? { codex: true } : {}),
+      })
     } else {
       checkOrigin(req)
-      await run(req, res, config)
+      await run(req, res, config, cli)
     }
   } catch (error) {
     if (!req.complete) req.resume()

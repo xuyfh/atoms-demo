@@ -1,7 +1,7 @@
 export const kinds = ['travel', 'board', 'focus', 'budget', 'tracker'] as const
 export type Kind = (typeof kinds)[number]
 export type Variant = 'A' | 'B'
-export type Mode = 'local' | 'cloud' | 'direct'
+export type Mode = 'local' | 'cloud' | 'direct' | 'codex'
 export type Options = {
   variant: Variant
   accent?: string
@@ -31,6 +31,7 @@ export interface Revision {
   summary: string
 }
 export interface Project {
+  example?: 'coffee'
   id: string
   name: string
   updated: number

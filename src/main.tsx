@@ -8,17 +8,32 @@ import {
   MessageSquareText,
   AppWindow,
   HardDrive,
+  Coffee,
 } from 'lucide-react'
 import { current, blank, uid, type Project, type AppFile, labels } from './model'
-import { config, defaults, generate, seed } from './engine'
+import { config, defaults, generate, offline, seed, type Service } from './engine'
 import { loadProjects, saveProject, removeProject, inheritState } from './store'
 import { Workspace, type View } from './Workspace'
 import { Chat } from './Chat'
 import { Settings, HistoryList, Projects, Dialog } from './Dialogs'
+import { coffeeExample } from './examples/coffee'
 import './style.css'
 
 type Modal = 'projects' | 'settings' | 'history' | 'export' | null
 const lastKey = 'forma:open'
+const modeKey = 'forma:preferred-mode'
+
+function restoreMode(models: string[]): Service['mode'] {
+  // This is only called when the local server has explicitly enabled Codex.
+  try {
+    const prior = sessionStorage.getItem(modeKey)
+    if (prior === 'local') return 'local'
+    if (prior === 'cloud') return models.length ? 'cloud' : 'local'
+  } catch {
+    // Storage may be blocked. Keep the current choice in React state only.
+  }
+  return 'codex'
+}
 function errorText(err: unknown) {
   if (err instanceof TypeError) return '无法连接模型服务，请检查网络或跨域访问设置，亦可切换到本地引擎。'
   if (err instanceof DOMException && err.name === 'TimeoutError') return '请求超时，请精简需求后重试。'
@@ -46,8 +61,9 @@ function App() {
   const [view, setView] = useState<View>('preview')
   const [full, expand] = useState(false)
   const [pane, setPane] = useState<'chat' | 'work'>('work')
-  const [models, setModels] = useState<string[]>([])
-  const [service, setService] = useState(defaults)
+  const [{ models, codex }, setCapabilities] = useState(offline)
+  const [selection, setService] = useState<Service | null>(null)
+  const service = selection ?? defaults
   const [input, change] = useState('')
   const [dual, setDual] = useState(false)
   const [busy, setBusy] = useState('')
@@ -74,13 +90,35 @@ function App() {
       })
   }
   useEffect(() => {
-    config().then((m) => {
-      setModels(m)
+    const useExample = new URLSearchParams(location.search).get('example') === 'codex'
+    config().then((capabilities) => {
+      setCapabilities(capabilities)
+      if (capabilities.codex) {
+        const mode = restoreMode(capabilities.models)
+        setService((current) => current ?? { ...defaults, mode })
+      }
     })
     loadProjects()
       .then((all) => {
         all.sort((a, b) => b.updated - a.updated)
-        const idx = all.findIndex((p) => p.id === localStorage.getItem(lastKey))
+        const idx = useExample
+          ? all.findIndex((p) => p.example === 'coffee')
+          : all.findIndex((p) => p.id === localStorage.getItem(lastKey))
+        if (useExample) {
+          history.replaceState(null, '', location.pathname)
+          if (idx < 0) {
+            if (!all.length) {
+              const trip = seed()
+              all.push(trip)
+              saveProject(trip).catch(() => warn('示例仅在当前页面可用。'))
+            }
+            const p = coffeeExample()
+            setProjects([p, ...all])
+            persist(p)
+            return
+          }
+          localStorage.setItem(lastKey, all[idx].id)
+        }
         if (idx > 0) all.unshift(...all.splice(idx, 1))
         if (all.length) {
           setProjects(all)
@@ -92,7 +130,7 @@ function App() {
         }
       })
       .catch(() => {
-        setProjects([seed()])
+        setProjects([useExample ? coffeeExample() : seed()])
         status('no')
         warn('存储不可用，项目只能在当前页面使用。')
       })
@@ -172,6 +210,11 @@ function App() {
   async function send(text: string) {
     const prompt = text.trim()
     if (!prompt || controller.current) return
+    if (file && !file.kind && service.mode === 'local') {
+      issue('要修改模型生成的作品，请切换到大模型。也可以新建项目，使用五类本地模板。')
+      setPane('chat')
+      return
+    }
     const ctrl = new AbortController()
     controller.current = ctrl
     issue('')
@@ -232,7 +275,7 @@ function App() {
     setTimeout(() => URL.revokeObjectURL(url), 3000)
     close()
   }
-  const model = service.mode === 'local' ? '本地引擎' : service.mode === 'cloud' ? models[0] : service.a
+  const model = { local: '本地引擎', codex: 'Codex CLI', cloud: models[0], direct: service.a }[service.mode]
   return (
     <main className={'app show-' + pane}>
       <header>
@@ -250,6 +293,18 @@ function App() {
           <span>{project.name}</span>
           <ChevronDown />
         </button>
+        {!project.example && (
+          <button
+            aria-label="Codex 实例"
+            className="sample"
+            disabled={!!busy}
+            title="查看 Codex 实际生成的两个版本"
+            onClick={() => open(projects.find((p) => p.example === 'coffee') ?? coffeeExample())}
+          >
+            <Coffee />
+            <span>Codex 实例</span>
+          </button>
+        )}
         <div className={'saved ' + saved} title="保存在当前浏览器">
           <HardDrive />
           {saved === 'yes' ? '已保存至本机' : saved === 'no' ? '未能保存' : '保存中'}
@@ -321,9 +376,15 @@ function App() {
       )}
       {modal === 'settings' && (
         <Settings
-          {...{ service, models, close }}
+          {...{ service, models, codex, close }}
           onSave={(s) => {
             setService(s)
+            try {
+              // A direct API key is never persisted. Refresh returns it to offline mode.
+              sessionStorage.setItem(modeKey, s.mode === 'direct' ? 'local' : s.mode)
+            } catch {
+              // A blocked browser still retains the selection until refresh.
+            }
             close()
             issue('')
             warn('模型设置已更新')

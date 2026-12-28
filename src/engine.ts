@@ -154,15 +154,25 @@ export type Service = {
   b: string
 }
 export const defaults: Service = { mode: 'local', provider: 'DeepSeek', key: '', a: 'deepseek-chat', b: '' }
-export async function config(): Promise<string[]> {
-  if (location.hostname.endsWith('.github.io')) return []
+export type Capabilities = { models: string[]; codex: boolean }
+export const offline: Capabilities = { models: [], codex: false }
+export async function config(): Promise<Capabilities> {
+  if (location.hostname.endsWith('.github.io')) return offline
   try {
-    const response = await fetch('./api/config', { signal: AbortSignal.timeout(4500) })
-    if (!response.ok) return []
+    const response = await fetch('./api/config', {
+      signal: AbortSignal.timeout(4500),
+      cache: 'no-store',
+      redirect: 'error',
+    })
+    if (!response.ok) return offline
     const body = await response.json()
-    return body.available ? body.models : []
+    const models =
+      body?.available === true && Array.isArray(body.models)
+        ? body.models.filter((m: unknown): m is string => typeof m === 'string' && !!m.trim())
+        : []
+    return { models, codex: body?.codex === true }
   } catch {
-    return []
+    return offline
   }
 }
 const system =
@@ -175,6 +185,7 @@ async function remote(
   signal: AbortSignal,
 ): Promise<AppFile> {
   const direct = service.mode === 'direct'
+  const codex = service.mode === 'codex'
   const model = variant === 'B' && service.b.trim() ? service.b.trim() : service.a.trim()
   const source = previous?.html
   const body = direct
@@ -193,14 +204,14 @@ async function remote(
         ],
         stream: false,
       }
-    : { prompt, variant, previous: source }
+    : { prompt, variant, previous: source, provider: codex ? 'codex' : undefined }
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
   if (direct) headers.Authorization = 'Bearer ' + service.key.trim()
   const response = await fetch(direct ? providers[service.provider] : './api/generate', {
     method: 'POST',
     headers,
     body: JSON.stringify(body),
-    signal: AbortSignal.any([signal, AbortSignal.timeout(105000)]),
+    signal: AbortSignal.any([signal, AbortSignal.timeout(codex ? 630_000 : 105_000)]),
     redirect: 'error',
     credentials: 'omit',
   })

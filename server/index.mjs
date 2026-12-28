@@ -11,10 +11,23 @@ const types = {
   '.css': 'text/css; charset=utf-8',
   '.svg': 'image/svg+xml',
 }
+let cli
+if (process.argv.includes('--codex')) {
+  const { codex, loggedIn } = await import('./codex.mjs')
+  if (!(await loggedIn())) throw Error('请先安装 Codex CLI，运行 codex login 登录，再启动本机工作台。')
+  cli = codex
+}
+const host = cli ? '127.0.0.1' : process.env.HOST || '127.0.0.1'
 const port = Number(process.env.PORT || 4173)
 createServer(async (req, res) => {
   try {
-    if (await handleApi(req, res)) return
+    if (cli) {
+      res.setHeader('Content-Security-Policy', "frame-ancestors 'none'")
+      res.setHeader('X-Frame-Options', 'DENY')
+      res.setHeader('Cross-Origin-Resource-Policy', 'same-origin')
+      if (req.headers.host !== '127.0.0.1:' + port) return res.writeHead(403).end()
+    }
+    if (await handleApi(req, res, cli)) return
     if (!['GET', 'HEAD'].includes(req.method)) return res.writeHead(405).end()
     const pathname = new URL(req.url, 'http://localhost').pathname
     const file = resolve(root, pathname === '/' ? 'index.html' : '.' + decodeURIComponent(pathname))
@@ -29,4 +42,6 @@ createServer(async (req, res) => {
     if (!res.headersSent) res.writeHead(error.code === 'ENOENT' ? 404 : 500)
     res.end()
   }
-}).listen(port, process.env.HOST || '127.0.0.1', () => console.log('Forma listening on port ' + port))
+}).listen(port, host, () =>
+  console.log('Forma' + (cli ? ' · Codex CLI' : '') + ' http://' + host + ':' + port + '/'),
+)

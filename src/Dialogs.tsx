@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   Check,
+  Terminal,
   ChevronRight,
   CircleAlert,
   History,
@@ -57,17 +58,29 @@ export function Dialog({
 export function Settings({
   service,
   models,
+  codex,
   onSave,
   close,
 }: {
   service: Service
   models: string[]
+  codex: boolean
   onSave: (s: Service) => void
   close: () => void
 }) {
   const [s, set] = useState(service)
   const modes: { id: Mode; label: string; icon: ReactNode; sub: string }[] = [
     { id: 'local', label: '本地引擎', icon: <Laptop />, sub: '离线规则生成 · 五类应用与样式调整' },
+    ...(codex
+      ? [
+          {
+            id: 'codex' as const,
+            label: 'Codex CLI',
+            icon: <Terminal />,
+            sub: '本机已登录的 Codex · 自由生成与修改',
+          },
+        ]
+      : []),
     ...(models.length
       ? [{ id: 'cloud' as const, label: '服务端模型', icon: <Server />, sub: models.join(' / ') }]
       : []),
@@ -78,7 +91,7 @@ export function Settings({
       <form
         onSubmit={(e) => {
           e.preventDefault()
-          onSave(s.mode === 'direct' ? s : { ...s, key: '' })
+          onSave(s)
         }}
       >
         {modes.map((m) => (
@@ -86,7 +99,7 @@ export function Settings({
             type="button"
             className={'choice ' + (s.mode === m.id ? 'selected' : '')}
             key={m.id}
-            onClick={() => set({ ...s, mode: m.id })}
+            onClick={() => set({ ...s, mode: m.id, key: m.id === 'direct' ? s.key : '' })}
           >
             {m.icon}
             <span>
@@ -99,6 +112,12 @@ export function Settings({
         {s.mode === 'local' && (
           <p className="muted">
             在浏览器内匹配旅行、看板、专注、记账或习惯打卡模板，不调用大模型。双方案模式会生成两种排版。
+          </p>
+        )}
+        {s.mode === 'codex' && (
+          <p className="muted">
+            本机服务会把需求和当前网页源码交给 Codex
+            CLI，使用本机已登录的账号调用模型。生成会消耗该账号的额度，费用和用量上限按账号方案计算。开启双方案后，同一账号将并行运行两个任务。每版格式检查失败时会再尝试一次，可能额外消耗额度。
           </p>
         )}
         {s.mode === 'cloud' && (

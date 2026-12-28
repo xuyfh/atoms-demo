@@ -1,0 +1,523 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>山雾手冲 · 精品咖啡配方计算器</title>
+<style>
+:root{--paper:#f8f4e9;--ink:#392c23;--muted:#897866;--line:#ded4c2;--orange:#ba4c2c;--soft:#f0e9da;--white:#fffcf5}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;font-size:14px;line-height:1.5}
+body:before{content:"";position:fixed;inset:0;pointer-events:none;opacity:.19;z-index:5;background-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.86' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Cpath fill='%23978162' opacity='.22' filter='url(%23n)' d='M0 0h180v180H0z'/%3E%3C/svg%3E");background-size:150px}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none;padding:0;transition:background .18s,color .18s,border-color .18s,transform .18s}
+button:active{transform:translateY(1px)}
+button:disabled{opacity:.4;cursor:default}
+button:focus-visible,input:focus-visible{outline:2px solid var(--orange);outline-offset:3px}
+input{min-width:0}
+svg{display:block;flex-shrink:0}
+.serif,h1,h2,.number{font-family:Georgia,"Songti SC","STSong","SimSun",serif}
+.wrap{max-width:1160px;margin:auto;padding:0 44px}
+header{height:94px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:12px}
+.brand h1{font-size:25px;line-height:1.2;letter-spacing:3px;margin:0;font-weight:700}
+.english{font:10px Georgia,serif;letter-spacing:2.5px;color:var(--muted);margin-top:5px}
+.header-note{display:flex;align-items:center;gap:10px;font-size:12px;color:var(--muted);letter-spacing:2px}
+.header-note:before{content:"";width:26px;height:1px;background:var(--orange)}
+main{display:grid;grid-template-columns:1fr 1.05fr;gap:7%;padding:42px 0 48px}
+.art-side{display:flex;flex-direction:column;justify-content:center;min-width:0}
+.kicker{font:11px Georgia,serif;letter-spacing:2.5px;color:var(--orange);display:flex;align-items:center;gap:10px}
+.kicker:before{content:"";width:6px;height:6px;background:var(--orange);border-radius:50%}
+.art-side h2{font-size:34px;line-height:1.4;letter-spacing:3px;margin:12px 0 2px;font-weight:600}
+.art-side p{color:var(--muted);font-size:13px;letter-spacing:1px;margin:6px 0 0}
+.illustration{width:100%;height:auto;margin:6px auto 0;overflow:visible}
+.art-caption{display:flex;gap:14px;align-items:center;justify-content:center;color:var(--muted);font:italic 12px Georgia,serif;letter-spacing:1px}
+.art-caption:after,.art-caption:before{content:"";width:35px;height:1px;background:var(--line)}
+.calculator{min-width:0}
+.section-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
+h2{font-size:22px;margin:0;letter-spacing:1.5px;font-weight:600}
+.reset{display:flex;align-items:center;gap:5px;color:var(--muted);font-size:12px;padding:6px 0}
+.reset:hover,.text-btn:hover{color:var(--orange)}
+.fields{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:22px 0 12px}
+label{display:block;font-size:13px;font-weight:500}
+.control{display:flex;align-items:center;justify-content:space-between;height:60px;border:1px solid #d8cbb6;border-radius:7px;margin-top:9px;background:rgba(255,252,245,.65);padding:0 6px;gap:2px}
+.control:focus-within{border-color:var(--orange)}
+.control.invalid{border-color:var(--orange)}
+.step{height:38px;width:32px;color:var(--muted);border-radius:5px;font-size:23px;font-weight:300;display:grid;place-items:center;flex-shrink:0}
+.step:hover{background:var(--soft);color:var(--ink)}
+.input-center{display:flex;align-items:baseline;justify-content:center;min-width:0;gap:4px;font-family:Georgia,serif;font-size:25px;font-variant-numeric:tabular-nums}
+.input-center input{width:3.1em;text-align:center;background:transparent;border:none;font:inherit;padding:0;outline:none;color:var(--ink);appearance:textfield}
+.input-center input:focus-visible{outline:none}
+.input-center input::-webkit-inner-spin-button,.input-center input::-webkit-outer-spin-button{appearance:none;margin:0}
+.input-center span{font-size:16px;color:var(--muted);white-space:nowrap}
+.input-center .prefix{font-size:23px;color:var(--ink)}
+.quick{display:flex;align-items:center;gap:8px;margin:0 0 20px;font-size:12px;color:var(--muted)}
+.quick button{font:14px Georgia,serif;border:1px solid var(--line);border-radius:20px;padding:5px 13px}
+.quick button:hover{border-color:var(--orange)}
+.quick button.active{background:#f4e3d7;border-color:#e4b59e;color:var(--orange)}
+.error{font-size:12px;color:var(--orange);margin:7px 0}
+[hidden]{display:none!important}
+.result{border:1px solid var(--line);border-radius:10px;background:rgba(255,252,245,.48);overflow:hidden}
+.total{padding:19px 23px 17px;display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--soft)}
+.total-label{font-size:15px;font-weight:600;letter-spacing:1px}
+.sub{font:10px Georgia,serif;letter-spacing:1.7px;color:var(--muted);margin-top:5px}
+.total-value{color:var(--orange);font:50px/1 Georgia,serif;font-variant-numeric:tabular-nums;white-space:nowrap}
+.unit{font:18px Georgia,serif;margin-left:5px}
+.pours{padding:18px 23px 7px}
+.pour-head{display:flex;justify-content:space-between;color:var(--muted);font-size:12px;margin-bottom:6px}
+.pour-row{display:grid;grid-template-columns:28px 1fr auto;align-items:center;gap:12px;padding:13px 0}
+.pour-row+.pour-row{border-top:1px dashed var(--line)}
+.index{border:1px solid #d9c9b2;width:27px;height:27px;border-radius:50%;display:grid;place-items:center;font:italic 13px Georgia,serif;color:var(--muted)}
+.stage{font-size:14px;font-weight:500;display:flex;align-items:baseline;gap:9px}
+.added{font:13px Georgia,serif;color:var(--muted)}
+.track{height:3px;background:#e8dfcf;border-radius:3px;margin-top:9px;max-width:185px;overflow:hidden}
+.track i{height:100%;display:block;background:#b6815e;border-radius:3px}
+.pour-row:last-child .track i{background:var(--orange)}
+.amount{font:25px Georgia,serif;white-space:nowrap;font-variant-numeric:tabular-nums}
+.amount small{font-size:15px;color:var(--muted);margin-left:4px}
+.method{display:flex;align-items:flex-start;gap:7px;color:var(--muted);font-size:12px;margin:12px 0 20px}
+.method svg{margin-top:2px}
+.save-form{display:flex;gap:10px}
+.name{flex:1;background:transparent;border:1px solid #d6c9b6;border-radius:6px;padding:0 14px;height:46px;font-size:14px;outline:none}
+.name:focus{border-color:var(--orange)}
+.name::placeholder{color:#a49786}
+.primary{display:flex;align-items:center;justify-content:center;gap:8px;padding:0 20px;background:var(--ink);color:var(--white);border-radius:6px;white-space:nowrap;font-weight:500;letter-spacing:1px;min-height:46px}
+.primary:hover{background:#59402e}
+.library{border-top:1px solid var(--line);padding:30px 0 40px}
+.library .section-heading{justify-content:flex-start;margin-bottom:20px}
+.count{font:14px Georgia,serif;color:var(--muted);background:var(--soft);padding:3px 9px;border-radius:12px}
+.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.recipe{border:1px solid var(--line);border-radius:8px;background:rgba(255,252,245,.38);min-width:0;padding:17px 18px 14px;position:relative}
+.recipe:hover{border-color:#c8b69d}
+.recipe-top,.recipe-bottom{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.recipe-name{font-size:16px;letter-spacing:.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600;margin:0}
+.delete{color:#998976;padding:5px;border-radius:5px;flex-shrink:0}
+.delete:hover{color:var(--orange);background:#f5e6db}
+.recipe-bottom{margin-top:13px}
+.spec{display:flex;align-items:center;gap:10px;font:16px Georgia,serif;white-space:nowrap}
+.spec span+span{border-left:1px solid var(--line);padding-left:10px}
+.spec .water{color:var(--orange)}
+.text-btn{font-size:13px;display:flex;align-items:center;gap:5px;white-space:nowrap;padding:5px 0 5px 5px}
+.confirm{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:13px;font-size:13px}
+.confirm div{display:flex;gap:16px}
+.danger{color:var(--orange);font-weight:600}
+.empty{grid-column:1/-1;border:1px dashed #d6cab6;border-radius:8px;color:var(--muted);padding:28px;text-align:center;font-size:13px}
+footer{display:flex;justify-content:space-between;align-items:center;gap:14px;border-top:1px solid var(--line);padding:21px 0 28px;font-size:12px;color:var(--muted)}
+footer span:last-child{font:italic 13px Georgia,serif;letter-spacing:.5px}
+.toast{position:fixed;z-index:9;bottom:24px;left:50%;transform:translate(-50%,10px);color:var(--white);background:var(--ink);padding:12px 20px;border-radius:7px;box-shadow:0 4px 20px #38291a20;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;max-width:90vw;width:max-content;display:flex;gap:18px;align-items:center}
+.toast.show{opacity:1;transform:translate(-50%,0);pointer-events:auto}
+.toast button{color:#ffb28c;white-space:nowrap}
+.storage-warning{color:var(--orange);font-size:12px;margin:10px 0}
+@media(max-width:960px){
+.wrap{padding:0 30px}main{gap:4%;grid-template-columns:.9fr 1.1fr}.art-side h2{font-size:28px}.cards{grid-template-columns:repeat(2,minmax(0,1fr))}.fields{gap:10px}.control{padding:0 3px}.step{width:27px}.input-center{font-size:23px}.quick button{padding:5px 10px}
+}
+@media(max-width:730px){
+.wrap{padding:0 22px;max-width:540px}header{height:74px}.brand h1{font-size:22px}.brand>svg{width:39px;height:39px}.english{font-size:9px}.header-note{font-size:11px;letter-spacing:1px}.header-note:before{display:none}main{display:block;padding:15px 0 30px}.art-side{display:grid;grid-template-columns:1fr 45%;align-items:center;margin:0 0 15px}.art-side h2{font-size:23px;letter-spacing:1px;margin:7px 0}.art-side p{font-size:12px;letter-spacing:0;max-width:175px}.kicker{font-size:9px;letter-spacing:1.5px}.illustration{margin:0;width:100%}.art-caption{display:none}.fields{margin:16px 0 12px}.control{height:54px}.quick{margin-bottom:17px;gap:7px}.quick button{flex:1;padding:5px 6px}.total{padding:16px 19px}.total-value{font-size:44px}.pours{padding:15px 19px 5px}.pour-row{padding:12px 0}.track{max-width:160px}.method{margin:11px 0 16px}.library{padding:24px 0 30px}.cards{grid-template-columns:1fr;gap:10px}.recipe{padding:13px 16px 11px}.recipe-bottom{margin-top:7px}h2{font-size:20px}.primary{padding:0 16px}footer{font-size:11px}footer span:last-child{font-size:11px}
+}
+@media(max-width:380px){
+.wrap{padding:0 16px}.header-note{display:none}.art-side h2{font-size:21px}.art-side p{font-size:11px}.input-center{font-size:21px;gap:1px}.step{width:25px}.fields{gap:8px}.control{padding:0 2px}.quick{gap:5px}.primary{padding:0 12px}.name{padding:0 10px}.total-value{font-size:39px}.pours{padding:13px 15px 5px}.stage{gap:5px}.pour-row{gap:8px}.amount{font-size:23px}.spec{font-size:15px}footer span:last-child{display:none}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<div class="brand">
+<svg width="46" height="46" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+<circle cx="24" cy="24" r="22" stroke="#49382a" stroke-width="1.3"/>
+<circle cx="30.5" cy="14.5" r="4.5" fill="#ba4c2c"/>
+<g stroke="#49382a" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+<path d="M6 30 18 14l8 11 6-7 10 12M13 28l6-8 4 6M9 32q6-3 13 0t15 0M14 36q4-2 10 0t10 0"/>
+<path d="M12 27h8m6 2h10"/>
+</g>
+</svg>
+<div><h1>山雾手冲</h1><div class="english">MISTY MOUNTAIN</div></div>
+</div>
+<div class="header-note">手冲咖啡配方计算器</div>
+</header>
+<main>
+<section class="art-side" aria-label="手冲咖啡插画">
+<div>
+<div class="kicker">POUR OVER COFFEE</div>
+<h2>一杯好咖啡，<br>从比例开始。</h2>
+<p>慢慢注水，留一点时间给自己。</p>
+</div>
+<svg class="illustration" viewBox="0 0 500 394" role="img" aria-label="复古细嘴手冲壶向陶瓷滤杯注水，玻璃分享壶盛着咖啡，远处是山峦与落日">
+<defs>
+<pattern id="hatch" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(28)">
+<path d="M0 0V5" stroke="#654b35" stroke-width=".9" opacity=".55"/>
+</pattern>
+<pattern id="fine" width="3.5" height="3.5" patternUnits="userSpaceOnUse" patternTransform="rotate(-25)">
+<path d="M0 0V4" stroke="#71533c" stroke-width=".7" opacity=".6"/>
+</pattern>
+<pattern id="dots" width="5" height="5" patternUnits="userSpaceOnUse">
+<circle cx="1.5" cy="1.5" r=".6" fill="#ad4b2f" opacity=".6"/>
+</pattern>
+<linearGradient id="metal" x1="0" x2="1" y1="0" y2=".3">
+<stop stop-color="#d9c9ae"/><stop offset=".24" stop-color="#f7eed9"/><stop offset=".53" stop-color="#e9dac0"/><stop offset="1" stop-color="#c5ad8d"/>
+</linearGradient>
+<linearGradient id="ceramic" x1="0" x2="1">
+<stop stop-color="#d5c4a9"/><stop offset=".48" stop-color="#fff8e7"/><stop offset="1" stop-color="#e2d3ba"/>
+</linearGradient>
+<linearGradient id="coffee" x1="0" x2="0" y1="0" y2="1">
+<stop stop-color="#98532f"/><stop offset="1" stop-color="#4d3022"/>
+</linearGradient>
+<g id="bean" stroke="#493323" stroke-width="1.4">
+<path d="M-11 0C-10-7 1-10 8-5S12 5 4 7-12 6-11 0Z" fill="#825238"/>
+<path d="M-8 3Q-5-2 1 0T9-3" fill="none" stroke="#e4c4a2" stroke-width="1.2"/>
+<path d="M-6-3q4-4 9-3" fill="none" stroke="#b9875d" stroke-width=".8"/>
+</g>
+</defs>
+<g fill="none" stroke-linecap="round" stroke-linejoin="round">
+<circle cx="356" cy="100" r="66" fill="#d9784d" opacity=".88" stroke="none"/>
+<circle cx="356" cy="100" r="66" fill="url(#dots)" stroke="none"/>
+<g stroke="#efc9a6" stroke-width="1" opacity=".75">
+<path d="M299 68h114M294 77h124M291 88h130M290 100h132M292 113h128M296 126h120M302 137h108M313 149h86"/>
+</g>
+<g stroke="#ae9b7d" stroke-width="1.1">
+<path d="M22 211 72 159 94 173 140 124 163 144 196 114 235 148 285 113 325 140 381 79 400 99 412 92 474 161" fill="#ede5d3"/>
+<path d="m240 159 45-46 18 28 15-6 7 5 56-61-9 25-9 3-7 20-9-3-20 32M381 79l3 22 8-1 9 22 9 6 6 13M412 92l6 24 19 15 11 17M140 124l-6 23-18 17-7 17M196 114l-8 22-12 9-4 11"/>
+<path d="m349 122 11-17m-6 20 9-15m-5 20 10-16m30-6 8 12m-1-13 9 15m9 0 12 15m-73-3 10-16m-8 22 12-18m-46 28 12-18m-63-9-8 14m14-15-6 15"/>
+<path d="M21 219 90 189 143 197 190 171 224 181 268 151 305 165 338 147 364 163 402 126 428 154 472 174" fill="#e0d6bf"/>
+<path d="m341 148 15 21 8-6 38-37-6 19-12 12-5 13m24-38 12 23 20 15m-168-19-7 18-22 12"/>
+<path d="M12 222q65-27 120-5t120-8q62-34 110-14t113-2" fill="#f8f4e9"/>
+</g>
+<g stroke="#b4a184" stroke-width="1">
+<path d="M228 91h44m-23-6h34m118-23h49m-27 6h40M28 123h38m-52 6h41M395 180h73m-45 6h58M42 238h56m-72 8h42"/>
+<path d="M242 175h62m-30 5h41m83 32h62m-38 6h48"/>
+</g>
+<g stroke="#5b4330" stroke-width="1.4">
+<path d="M247 58q6-5 12 1 5-7 12-5m-2 16q5-4 9 0 5-5 10-4m139 34q4-3 8 1 4-5 9-3"/>
+</g>
+<g stroke="#a18a6c" stroke-width=".9">
+<path d="M29 337q109-6 224-2t219 1M16 345h96m-53 5h137m16 0h147m24-5h99M98 357h75m12 5h138m11-8h98M36 353h9m399 0h18M140 369h99m23-2h120"/>
+</g>
+<ellipse cx="155" cy="332" rx="119" ry="12" fill="url(#hatch)"/>
+<ellipse cx="356" cy="341" rx="91" ry="10" fill="url(#hatch)"/>
+<!-- 细嘴壶 -->
+<g stroke="#493525" stroke-width="2.2">
+<path d="M102 152C60 118 16 132 17 174s19 70 51 90l19-19c-28-18-42-44-40-67s18-28 46-6Z" fill="#553e2d"/>
+<path d="M93 151c-39-25-68-16-68 24 0 30 17 61 45 79" stroke="#b59570" stroke-width="2"/>
+<path d="M82 153c-28-14-49-4-48 25s15 48 36 65" stroke="#8b6848" stroke-width="1"/>
+<path d="M70 241 89 250 79 271 61 261Z" fill="#bda384"/>
+<path d="m65 248 13 7m-16-2 13 7" stroke-width="1"/>
+<path d="M211 237C252 239 260 222 269 190c10-36 17-68 43-82 15-8 29-8 44-5l9 8c-26-4-43 3-53 20-14 23-15 74-31 103-15 30-37 44-64 45Z" fill="url(#metal)"/>
+<path d="M218 268c46-3 59-34 69-77s16-75 47-82" stroke-width="1.1"/>
+<path d="M219 274c43-1 62-35 72-83 9-42 18-72 42-80-18 10-27 38-33 75s-20 88-79 94Z" fill="url(#hatch)" stroke="none"/>
+<path d="M355 103q8 0 10 8-7 1-11-3Z" fill="#473222" stroke-width="1.3"/>
+<path d="M95 123C86 158 80 177 68 208S43 271 46 293q2 24 17 30c35 15 125 17 157-5 12-8 14-25 9-48-6-31-23-66-28-91l-15-56Z" fill="url(#metal)"/>
+<path d="M170 126c5 38 17 81 25 118s13 65-7 83q38-3 42-28c5-24-26-95-30-119l-14-57Z" fill="url(#hatch)" stroke="none"/>
+<path d="M100 134c-11 64-41 118-40 155q0 22 13 32l20 5c-23-19-13-59-5-91 11-38 23-73 27-100Z" fill="#fff6e3" stroke="none" opacity=".66"/>
+<path d="M104 142c-9 59-31 98-35 139m13 20q2 12 10 17" stroke="#fff8e8" stroke-width="3"/>
+<path d="M52 266q79 22 172-2M48 279q81 23 180-3M47 288q87 25 183-3" stroke-width="1.1"/>
+<path d="M47 294q83 28 183-3l-2 13q-2 13-14 18c-45 18-118 13-151 1q-12-5-16-29Z" fill="#bc9f7b"/>
+<path d="M48 296q90 27 181-2l-3 13q-70 31-174 2Z" fill="url(#fine)" stroke-width="1.2"/>
+<path d="M54 312q82 30 169-1M70 323q71 20 139 1" stroke-width="1.1"/>
+<path d="M88 137q42 13 102-1l-2-12-94-1Z" fill="#ad8e69"/>
+<ellipse cx="141" cy="123" rx="52" ry="12" fill="#e9d9be"/>
+<path d="M90 121q8-21 34-25l30-1q26 4 37 26-49 14-101 0Z" fill="url(#metal)"/>
+<path d="M152 96q21 7 27 28l12-3q-8-20-39-25Z" fill="url(#hatch)" stroke="none"/>
+<path d="M97 117q40 10 85 0m-80-5q36 8 74 0" stroke-width="1"/>
+<ellipse cx="140" cy="95" rx="17" ry="5" fill="#b79a75"/>
+<path d="M131 95v-9h18v9q-9 4-18 0Z" fill="#513b2b"/>
+<path d="M124 85q-2-9 5-13 12-5 22 0 7 4 5 13-13 6-32 0Z" fill="#624332"/>
+<path d="M128 78q8-6 18-3" stroke="#d0a87b" stroke-width="1.5"/>
+<path d="M80 170q47 18 116-1" stroke-width="1"/>
+<path d="M75 186q5 3 9 3m108-3 7-2M63 225l8 3m135-5 7-2M57 244l8 3m147-5 6-2" stroke-width="1.2"/>
+</g>
+<g stroke="#6a5039" stroke-width="1.1">
+<circle cx="143" cy="222" r="24" stroke-width="1.4"/>
+<circle cx="143" cy="222" r="20" stroke-dasharray="1 3"/>
+<path d="m126 227 12-17 8 11 6-7 9 13m-31 3q9-3 15 0t12 0m-23 4q5-2 9 0t10 0" stroke-width="1.5"/>
+<circle cx="150" cy="210" r="3" fill="#a05b38" stroke="none"/>
+</g>
+<!-- 水流与热气 -->
+<g stroke="#896e50">
+<path d="M363 109q8 6 6 19t-4 31q-3 12-9 28" stroke-width="1.6"/>
+<path d="M365 111q10 4 8 20t-6 31q-2 12-8 23" stroke-width=".8"/>
+<path d="M355 192q-4 5 0 7t3-5Z" fill="#ac8860" stroke-width=".7"/>
+<path d="M331 174c-18-17 12-21-2-39m16 34c-9-12 12-21 2-33m39 39c12-16-6-20 5-34" opacity=".7" stroke-width="1.2"/>
+</g>
+<!-- 分享壶 -->
+<g stroke="#493525" stroke-width="2">
+<path d="M384 254q49-12 51 21 3 35-40 43l-4-14q32-7 30-27-2-16-31-10Z" fill="#d8c5a7"/>
+<path d="M389 259q39-10 39 17t-33 35" stroke-width="1"/>
+<path d="M308 243q12 22-4 40l-19 29q-9 17 8 25 51 18 111 0 14-6 5-24l-20-31q-13-21-6-39Z" fill="#f7eedb" fill-opacity=".92"/>
+<path d="M320 260q5 15-8 30l-15 24q-6 10 2 16m76-68q-3 15 9 31l15 24q5 10-3 15" stroke="#a28867" stroke-width="1"/>
+<path d="M297 297q50 15 101 0l12 19q7 14-6 21-54 18-111 0-16-7-8-23Z" fill="url(#coffee)"/>
+<ellipse cx="348" cy="297" rx="51" ry="8" fill="#a9643b" stroke-width="1.5"/>
+<ellipse cx="348" cy="296" rx="44" ry="5" fill="#754326" stroke="#d09a63" stroke-width=".9"/>
+<path d="M303 299q11-4 22-3m37 0q15-2 24 2" stroke="#e0b487" stroke-width="1.2"/>
+<path d="M288 319q-4 9 9 14 51 15 104-1 8-4 7-10" stroke="#c48a5c" stroke-width="1"/>
+<path d="M315 280 294 315q-5 10 7 13m19-43-11 20" stroke="#fff5dc" stroke-width="3" opacity=".85"/>
+<path d="M378 279l7 12m4 12 10 16" stroke="#fff5dc" stroke-width="1.4"/>
+<path d="M305 245q40 10 80 0l-1 18q-39 10-77 0Z" fill="#95633d"/>
+<path d="M306 249q42 10 78-1m-77 11q35 9 76 0" stroke="#e1b386" stroke-width="1"/>
+<path d="M316 250v13m6-11v12m46-12v12m5-13v12" stroke="#67422b" stroke-width=".9"/>
+<path d="M286 238q57-9 123 0l-2 8q-57 11-119 0Z" fill="#c7af8f"/>
+<ellipse cx="347" cy="238" rx="61" ry="7" fill="#efe1c9"/>
+<!-- 滤杯 -->
+<path d="M392 191q30-13 34 5t-28 24l-5-8q21-4 22-12t-19 1Z" fill="#dfceb0"/>
+<path d="M399 195q22-12 22 3t-24 18" stroke-width="1"/>
+<path d="M280 185q14 26 44 51 22 8 47 0 28-24 43-51Z" fill="url(#ceramic)"/>
+<path d="M386 192q-7 26-30 47l15-3q30-26 43-51Z" fill="url(#fine)" stroke="none"/>
+<path d="M285 190q12 21 39 46l12 2q-24-23-34-44Z" fill="url(#hatch)" stroke="none"/>
+<g stroke-width="1.15">
+<path d="M293 190q10 24 35 46M305 194q8 24 29 43M319 195q4 23 20 43M332 197q2 22 12 42M347 197v42M361 196q-2 22-10 43M376 195q-5 23-20 43M389 193q-9 25-27 44M402 190q-11 25-35 46"/>
+</g>
+<ellipse cx="347" cy="185" rx="67" ry="13" fill="#efe1ca"/>
+<ellipse cx="347" cy="184" rx="61" ry="9" fill="#cbb595" stroke-width="1.3"/>
+<path d="M289 184l5-14 10 4 12-8 10 5 13-6 11 5 12-5 12 7 12-4 10 7 8 9q-54 15-115 0Z" fill="#fff7e6" stroke-width="1.4"/>
+<path d="M295 183q52-15 103 0-47 14-103 0Z" fill="#765035" stroke-width="1"/>
+<path d="M306 182q10-3 17-2m5-1 8-1m12 4q8-3 14-1m6 1q8-2 16 1m-71 2 7-1m6 1 7-1m10 1h9m16 0h8" stroke="#c99463" stroke-width="1.2"/>
+<path d="M342 183q13 3 22-1" stroke="#f0c591" stroke-width="1.5"/>
+</g>
+<use href="#bean" transform="translate(243 337) rotate(-22)"/>
+<use href="#bean" transform="translate(266 348) rotate(24) scale(.85)"/>
+<use href="#bean" transform="translate(221 352) rotate(18) scale(.78)"/>
+<use href="#bean" transform="translate(439 335) rotate(-38) scale(.88)"/>
+<use href="#bean" transform="translate(452 348) rotate(15) scale(.7)"/>
+<g stroke="#9e8464" stroke-width="1">
+<path d="M89 55c-19-18 15-25 0-42M106 62c-15-16 13-22 2-38M123 51c-8-10 8-16 4-25"/>
+</g>
+</g>
+</svg>
+<div class="art-caption">The art of slow brewing</div>
+</section>
+<section class="calculator" aria-labelledby="calc-title">
+<div class="section-heading">
+<h2 id="calc-title">冲煮参数</h2>
+<button class="reset" id="reset" type="button"><svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8a7 7 0 1 1 1 7M3 3v5h5"/></svg>恢复默认</button>
+</div>
+<div class="fields">
+<div>
+<label for="dose">咖啡粉量</label>
+<div class="control">
+<button class="step" type="button" data-target="dose" data-step="-1" aria-label="减少一克咖啡粉">−</button>
+<div class="input-center"><input id="dose" type="number" inputmode="decimal" min="1" max="100" step="0.1" value="15" required aria-describedby="input-error"><span>g</span></div>
+<button class="step" type="button" data-target="dose" data-step="1" aria-label="增加一克咖啡粉">+</button>
+</div>
+</div>
+<div>
+<label for="ratio">粉水比</label>
+<div class="control">
+<button class="step" type="button" data-target="ratio" data-step="-0.5" aria-label="粉水比减少零点五">−</button>
+<div class="input-center"><span class="prefix">1 :</span><input id="ratio" type="number" inputmode="decimal" min="5" max="30" step="0.1" value="16" required aria-describedby="input-error"></div>
+<button class="step" type="button" data-target="ratio" data-step="0.5" aria-label="粉水比增加零点五">+</button>
+</div>
+</div>
+</div>
+<div id="input-error" class="error" role="alert" hidden></div>
+<div class="quick" aria-label="常用粉水比">
+<span>常用比例</span>
+<button type="button" data-ratio="14">1:14</button>
+<button type="button" data-ratio="15">1:15</button>
+<button type="button" data-ratio="16" class="active">1:16</button>
+<button type="button" data-ratio="17">1:17</button>
+</div>
+<div class="result" aria-live="polite" aria-atomic="true">
+<div class="total">
+<div><div class="total-label">总注水量</div><div class="sub">TOTAL WATER</div></div>
+<div class="total-value"><span id="total">240</span><span class="unit">g</span></div>
+</div>
+<div class="pours">
+<div class="pour-head"><span>三段式注水</span><span>累计水量</span></div>
+<div class="pour-row">
+<span class="index">01</span>
+<div><div class="stage">闷蒸<span class="added" id="add0">+30 g</span></div><div class="track"><i id="bar0" style="width:12.5%"></i></div></div>
+<div class="amount"><span id="amount0">30</span><small>g</small></div>
+</div>
+<div class="pour-row">
+<span class="index">02</span>
+<div><div class="stage">第二段注水<span class="added" id="add1">+114 g</span></div><div class="track"><i id="bar1" style="width:60%"></i></div></div>
+<div class="amount"><span id="amount1">144</span><small>g</small></div>
+</div>
+<div class="pour-row">
+<span class="index">03</span>
+<div><div class="stage">第三段注水<span class="added" id="add2">+96 g</span></div><div class="track"><i id="bar2" style="width:100%"></i></div></div>
+<div class="amount"><span id="amount2">240</span><small>g</small></div>
+</div>
+</div>
+</div>
+<div class="method">
+<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><circle cx="8" cy="8" r="6.5"/><path d="M8 7v5M8 4v1.5"/></svg>
+<span>用 2 倍粉重的水闷蒸 30 秒，再依次注至总水量的 60%、100%。</span>
+</div>
+<form class="save-form" id="save-form" novalidate>
+<input class="name" id="name" aria-label="配方名称" placeholder="给配方起个名字" maxlength="30" autocomplete="off" required>
+<button class="primary" type="submit" id="save"><svg width="16" height="17" viewBox="0 0 18 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M3 2h12v16l-6-4-6 4Z"/></svg>保存配方</button>
+</form>
+<div id="name-error" class="error" role="alert" hidden></div>
+</section>
+</main>
+<section class="library" aria-labelledby="library-title">
+<div class="section-heading"><h2 id="library-title">我的配方</h2><span class="count" id="count">0</span></div>
+<div class="cards" id="cards"></div>
+<div id="storage-warning" class="storage-warning" role="status" hidden>当前浏览器无法保存数据，修改仅在本次打开期间有效。</div>
+</section>
+<footer><span>山雾手冲 · 配方保存在本机浏览器</span><span>Brewing, one cup at a time.</span></footer>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"><span id="toast-text"></span><button type="button" id="undo" hidden>撤销</button></div>
+<script>
+(function(){
+"use strict";
+const $=id=>document.getElementById(id);
+const dose=$("dose"),ratio=$("ratio"),nameInput=$("name");
+const key="shanwu-pourover-v1";
+const defaults=[
+{id:"example-1",name:"埃塞俄比亚 · 耶加雪菲",dose:15,ratio:16},
+{id:"example-2",name:"哥伦比亚 · 蕙兰",dose:18,ratio:15},
+{id:"example-3",name:"肯尼亚 · 涅里",dose:20,ratio:17}
+];
+let recipes=defaults.slice(),current={dose:15,ratio:16},pending=null,timer,undoAction=null;
+const valid=(d,r)=>Number.isFinite(d)&&Number.isFinite(r)&&d>=1&&d<=100&&r>=5&&r<=30&&Math.abs(d*10-Math.round(d*10))<1e-7&&Math.abs(r*10-Math.round(r*10))<1e-7;
+const round=n=>Math.round((n+Number.EPSILON)*10)/10;
+const fmt=n=>String(round(n));
+function warning(on){$("storage-warning").hidden=!on}
+try{
+const raw=localStorage.getItem(key);
+if(raw!==null){
+const data=JSON.parse(raw);
+if(!data||!Array.isArray(data.recipes))throw new Error();
+recipes=data.recipes.filter(x=>x&&typeof x.name==="string"&&x.name.trim()&&valid(x.dose,x.ratio)).map((x,i)=>({id:"saved-"+i,name:x.name.slice(0,30),dose:x.dose,ratio:x.ratio}));
+if(data.current&&valid(data.current.dose,data.current.ratio))current=data.current;
+}
+}catch(e){warning(true)}
+function persist(){
+try{localStorage.setItem(key,JSON.stringify({recipes,current}));warning(false)}
+catch(e){warning(true)}
+}
+function notify(message,action){
+clearTimeout(timer);
+$("toast-text").textContent=message;
+undoAction=action||null;
+$("undo").hidden=!action;
+$("toast").classList.add("show");
+timer=setTimeout(()=>{$("toast").classList.remove("show");undoAction=null;$("undo").hidden=true},action?6000:2600);
+}
+$("undo").addEventListener("click",()=>{if(undoAction)undoAction()});
+function setError(id,message){
+$(id).textContent=message;
+$(id).hidden=!message;
+}
+function calculate(saveCurrent=true){
+const d=dose.valueAsNumber,r=ratio.valueAsNumber;
+const goodDose=valid(d,16),goodRatio=valid(15,r),ok=goodDose&&goodRatio;
+[[dose,goodDose],[ratio,goodRatio]].forEach(([input,good])=>{
+input.setAttribute("aria-invalid",String(!good));
+input.closest(".control").classList.toggle("invalid",!good);
+});
+setError("input-error",!goodDose?"请输入 1–100 克咖啡粉，最多保留一位小数。":!goodRatio?"粉水比请输入 1:5 至 1:30，最多保留一位小数。":"");
+document.querySelectorAll("[data-ratio]").forEach(b=>{
+const active=Number(b.dataset.ratio)===r;
+b.classList.toggle("active",active);
+b.setAttribute("aria-pressed",String(active));
+});
+document.querySelectorAll("[data-target]").forEach(b=>{
+const input=$(b.dataset.target),v=input.valueAsNumber;
+b.disabled=Number(b.dataset.step)>0?v>=Number(input.max):v<=Number(input.min);
+});
+$("save").disabled=!ok;
+const total=round(d*r),values=[round(2*d),round(total*.6),total];
+$("total").textContent=ok?fmt(total):"—";
+values.forEach((v,i)=>{
+$("amount"+i).textContent=ok?fmt(v):"—";
+$("add"+i).textContent=ok?"+"+fmt(v-(values[i-1]||0))+" g":"—";
+$("bar"+i).style.width=(ok?v/total*100:0)+"%";
+});
+if(ok){current={dose:d,ratio:r};if(saveCurrent)persist()}
+return ok;
+}
+function apply(d,r){
+dose.value=d;ratio.value=r;calculate();
+}
+[dose,ratio].forEach(input=>input.addEventListener("input",()=>calculate()));
+document.querySelectorAll("[data-target]").forEach(b=>b.addEventListener("click",()=>{
+const input=$(b.dataset.target),v=input.valueAsNumber;
+const base=Number.isFinite(v)?v:current[input.id];
+input.value=round(Math.max(Number(input.min),Math.min(Number(input.max),base+Number(b.dataset.step))));
+calculate();
+}));
+document.querySelectorAll("[data-ratio]").forEach(b=>b.addEventListener("click",()=>{
+ratio.value=b.dataset.ratio;calculate()
+}));
+$("reset").addEventListener("click",()=>{
+apply(15,16);nameInput.value="";setError("name-error","");nameInput.removeAttribute("aria-invalid");notify("已恢复至 15 g · 1:16");
+});
+nameInput.addEventListener("input",()=>{setError("name-error","");nameInput.removeAttribute("aria-invalid")});
+$("save-form").addEventListener("submit",e=>{
+e.preventDefault();
+if(!calculate())return;
+const name=nameInput.value.trim();
+if(!name||recipes.some(x=>x.name===name)){
+setError("name-error",!name?"请先填写配方名称。":"已有同名配方，请换一个名字。");
+nameInput.setAttribute("aria-invalid","true");nameInput.focus();return;
+}
+const item={id:Date.now().toString(36)+"-"+Math.random().toString(36).slice(2),name,dose:current.dose,ratio:current.ratio};
+recipes.unshift(item);pending=null;persist();render();
+nameInput.value="";setError("name-error","");nameInput.removeAttribute("aria-invalid");
+notify("已保存「"+name+"」");
+});
+function element(tag,cls,text){
+const node=document.createElement(tag);if(cls)node.className=cls;
+if(text!==undefined)node.textContent=text;return node;
+}
+function button(cls,text,handler){
+const b=element("button",cls,text);b.type="button";b.addEventListener("click",handler);return b;
+}
+function icon(path){
+const ns="http://www.w3.org/2000/svg",svg=document.createElementNS(ns,"svg"),p=document.createElementNS(ns,"path");
+for(const [k,v] of Object.entries({width:"16",height:"16",viewBox:"0 0 20 20",fill:"none",stroke:"currentColor","stroke-width":"1.5","stroke-linecap":"round","stroke-linejoin":"round","aria-hidden":"true"}))svg.setAttribute(k,v);
+p.setAttribute("d",path);svg.append(p);return svg;
+}
+function removeRecipe(item){
+const index=recipes.indexOf(item);
+if(index<0)return;
+recipes.splice(index,1);pending=null;persist();render();
+notify("已删除「"+item.name+"」",()=>{
+if(!recipes.some(x=>x.id===item.id)){
+if(recipes.some(x=>x.name===item.name)){notify("名称已被使用，暂时无法恢复");return}
+recipes.splice(Math.min(index,recipes.length),0,item);persist();render();
+}
+notify("配方已恢复");
+});
+}
+function render(){
+const cards=$("cards");cards.replaceChildren();$("count").textContent=recipes.length;
+if(!recipes.length){
+cards.append(element("div","empty","还没有配方。调整冲煮参数，保存你的第一杯咖啡吧。"));return;
+}
+recipes.forEach(item=>{
+const card=element("article","recipe"),top=element("div","recipe-top");
+const title=element("h3","recipe-name",item.name);title.title=item.name;
+const del=button("delete",undefined,()=>{pending=pending===item.id?null:item.id;render();if(pending)$("cancel-delete").focus()});
+del.setAttribute("aria-label","删除配方 "+item.name);
+del.append(icon("M3 5h14M8 5V3h4v2M5 5l1 12h8l1-12M8.5 8v6m3-6v6"));
+top.append(title,del);card.append(top);
+if(pending===item.id){
+const confirm=element("div","confirm"),actions=element("div");
+const cancel=button("","取消",()=>{pending=null;render()});cancel.id="cancel-delete";
+actions.append(cancel,button("danger","确认删除",()=>removeRecipe(item)));
+confirm.append(element("span","","删除此配方？"),actions);card.append(confirm);
+}else{
+const bottom=element("div","recipe-bottom"),spec=element("div","spec");
+spec.append(element("span","",fmt(item.dose)+" g"),element("span","","1:"+fmt(item.ratio)),element("span","water",fmt(item.dose*item.ratio)+" g"));
+const use=button("text-btn","使用",()=>{
+apply(item.dose,item.ratio);pending=null;nameInput.value="";nameInput.removeAttribute("aria-invalid");setError("name-error","");
+render();notify("已载入「"+item.name+"」");
+if(window.innerWidth<=730)$("calc-title").scrollIntoView({behavior:window.matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth",block:"start"});
+});
+use.setAttribute("aria-label","使用配方 "+item.name);
+use.append(icon("M3 10h13m-5-5 5 5-5 5"));
+bottom.append(spec,use);card.append(bottom);
+}
+cards.append(card);
+});
+}
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&pending){pending=null;render()}});
+dose.value=current.dose;ratio.value=current.ratio;calculate(false);render();
+})();
+</script>
+</body>
+</html>

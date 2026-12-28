@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   ArrowUp,
   ArrowUpRight,
@@ -10,7 +10,6 @@ import {
   LoaderCircle,
   MessageSquareText,
   Plus,
-  Sparkles,
   Square,
   SwatchBook,
   Moon,
@@ -39,6 +38,15 @@ interface Props {
   toggle: () => void
   showHistory: () => void
 }
+function RunTimer() {
+  const [seconds, setSeconds] = useState(0)
+  useEffect(() => {
+    const start = Date.now()
+    const timer = window.setInterval(() => setSeconds(Math.floor((Date.now() - start) / 1000)), 1000)
+    return () => window.clearInterval(timer)
+  }, [])
+  return <small>已等待 {seconds} 秒</small>
+}
 function Message({
   rev,
   index,
@@ -55,7 +63,16 @@ function Message({
   const file = rev.files[rev.chosen]
   return (
     <article>
-      <div className="bubble">{rev.prompt}</div>
+      <div className="bubble">
+        {rev.prompt.length > 100 ? (
+          <details>
+            <summary>{rev.prompt.slice(0, 34)}…</summary>
+            {rev.prompt}
+          </details>
+        ) : (
+          rev.prompt
+        )}
+      </div>
       <div className="byline">
         <img src="./mark.svg" alt="" />
         Forma <small>{file.model}</small>
@@ -181,6 +198,7 @@ export function Chat({
             <div className="progress">
               <LoaderCircle />
               {dual ? '正在生成两种方案…' : '正在生成网页…'}
+              {mode !== 'local' && <RunTimer />}
             </div>
           </>
         )}
@@ -201,21 +219,37 @@ export function Chat({
             正在编辑 v{project.active + 1}，修改将另存为新版本
           </button>
         )}
-        {file && !busy && (
+        {file && !file.kind && mode === 'local' && !busy ? (
           <div className="suggest">
-            {suggestions.map((s) => (
-              <button
-                key={s.name}
-                onClick={() => {
-                  change(s.text)
-                  box.current?.focus()
-                }}
-              >
-                {s.icon}
-                {s.name}
-              </button>
-            ))}
+            <button onClick={configure}>
+              <Bot />
+              连接模型继续编辑
+            </button>
+            <button onClick={showHistory}>查看版本</button>
           </div>
+        ) : (
+          file &&
+          !busy && (
+            <div className="suggest">
+              {suggestions.map((s) => (
+                <button
+                  key={s.name}
+                  onClick={() => {
+                    change(s.text)
+                    box.current?.focus()
+                  }}
+                >
+                  {s.icon}
+                  {s.name}
+                </button>
+              ))}
+            </div>
+          )
+        )}
+        {mode === 'codex' && (
+          <small className="usage">
+            {dual ? 'Codex 将并行生成两版，使用本机账号额度。' : '使用本机 Codex 额度，最长等待 10 分钟。'}
+          </small>
         )}
         <div className="composer">
           <textarea
