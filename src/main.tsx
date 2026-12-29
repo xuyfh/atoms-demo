@@ -9,6 +9,7 @@ import {
   AppWindow,
   HardDrive,
   Coffee,
+  Share2,
 } from 'lucide-react'
 import { current, blank, uid, type Project, type AppFile, type Attempt, type Run, labels } from './model'
 import { finish, newRun, updateStep } from './runs'
@@ -19,8 +20,9 @@ import { Chat } from './Chat'
 import { Settings, HistoryList, Projects, Dialog } from './Dialogs'
 import { coffeeExample, withRecording } from './examples/coffee'
 import './style.css'
+import { PublishDialog } from './PublishDialog'
 
-type Modal = 'projects' | 'settings' | 'history' | 'export' | null
+type Modal = 'projects' | 'settings' | 'history' | 'export' | 'publish' | null
 const lastKey = 'forma:open'
 const modeKey = 'forma:preferred-mode'
 
@@ -306,6 +308,10 @@ function App() {
       setAttempt(undefined)
     }
   }
+  function rememberPublication(fragment: string) {
+    const files = rev.files.map((f) => (f === file ? { ...f, published: fragment } : f))
+    update({ ...project, versions: project.versions.map((v) => (v === rev ? { ...v, files } : v)) })
+  }
   function download() {
     if (!file) return
     const link = document.createElement('a')
@@ -372,13 +378,33 @@ function App() {
           <Settings2 />
         </button>
         <button
-          className="export primary"
+          className="export icon"
+          title="导出 HTML"
           aria-label="导出 HTML"
           onClick={() => setModal('export')}
           disabled={!file}
         >
           <Download />
-          <span>导出 HTML</span>
+        </button>
+        <button
+          className="share-button"
+          aria-label="分享"
+          title="分享当前作品"
+          disabled={busy || !file}
+          onClick={() => setModal('publish')}
+        >
+          <Share2 />
+          <span>分享</span>
+        </button>
+        <button
+          className="publish-button"
+          aria-label="发布"
+          disabled={busy || !file}
+          aria-haspopup="dialog"
+          aria-expanded={modal === 'publish'}
+          onClick={() => setModal('publish')}
+        >
+          {file?.published ? '已发布' : '发布'}
         </button>
       </header>
       <div className="mobile-switch">
@@ -436,6 +462,15 @@ function App() {
         />
       )}
       {modal === 'history' && <HistoryList project={project} choose={choose} close={close} />}
+      {modal === 'publish' && file && (
+        <PublishDialog
+          file={file}
+          version={project.active + 1}
+          dual={rev.files.length > 1}
+          close={close}
+          remember={rememberPublication}
+        />
+      )}
       {modal === 'export' && file && (
         <Dialog title="导出独立网页" onClose={close}>
           <p>

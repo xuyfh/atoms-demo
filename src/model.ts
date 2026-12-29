@@ -46,6 +46,7 @@ export type Options = {
   square?: boolean
 }
 export interface AppFile {
+  published?: string
   id: string
   title: string
   html: string

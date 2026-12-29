@@ -1,0 +1,30 @@
+import { ideas, kinds } from './model'
+import { recipe } from './recipes'
+import { travel } from './travel'
+import first from './examples/coffee-v1.html?raw'
+import second from './examples/coffee-v2.html?raw'
+import third from './examples/coffee-v3.html?raw'
+
+// An alias is safe only when the entire HTML matches a built-in page.
+// No prompt, project options or stored preview state are part of the link.
+const examples = new Map<string, () => string>([
+  ['coffee-1', () => first],
+  ['coffee-2', () => second],
+  ['coffee-3', () => third],
+])
+for (const kind of kinds) {
+  for (const variant of ['A', 'B'] as const) {
+    const opts = { variant, prompt: ideas[kind] }
+    examples.set(kind + '-' + variant, () => (kind === 'travel' ? travel(opts) : recipe(kind, opts)))
+  }
+}
+
+export function presetFor(html: string) {
+  for (const [key, render] of examples) if (render() === html) return key
+}
+
+export function presetPage(key: string) {
+  const render = examples.get(key)
+  if (!render) throw Error('找不到这份示例，请确认链接是否完整。')
+  return render()
+}

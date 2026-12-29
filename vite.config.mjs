@@ -3,6 +3,7 @@ import { handleApi } from './server/api.mjs'
 
 export default defineConfig({
   base: './',
+  build: { rollupOptions: { input: ['index.html', 'view.html'] } },
   plugins: [
     {
       name: 'forma-api',

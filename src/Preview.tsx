@@ -4,7 +4,13 @@ import { saveState } from './store'
 import { type AppFile, uid } from './model'
 
 import { isolated, permissions } from './sandbox'
-export function Preview({ file, warn }: { file: AppFile; warn: (message: string) => void }) {
+export function Preview({
+  file,
+  warn,
+}: {
+  file: Pick<AppFile, 'id' | 'html'> & { opts?: AppFile['opts'] }
+  warn: (message: string) => void
+}) {
   const ref = useRef<HTMLIFrameElement>(null)
   const [error, setError] = useState('')
   const notify = useRef(warn)
@@ -35,11 +41,11 @@ export function Preview({ file, warn }: { file: AppFile; warn: (message: string)
     setError('')
     node.srcdoc = isolated(file.html, file.id, channel)
     return () => window.removeEventListener('message', receive)
-  }, [file])
+  }, [file.html, file.id])
   return (
     <>
       <iframe
-        title={'应用预览 · ' + file.opts.variant}
+        title={file.opts ? '应用预览 · ' + file.opts.variant : '分享的作品'}
         sandbox={permissions}
         referrerPolicy="no-referrer"
         ref={ref}

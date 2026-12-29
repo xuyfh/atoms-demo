@@ -1,0 +1,133 @@
+import assert from 'node:assert/strict'
+import { gunzipSync } from 'node:zlib'
+import { chromium } from 'playwright'
+
+const url = new URL(process.env.APP_URL || 'http://127.0.0.1:4173/')
+assert.ok(['localhost', '127.0.0.1', '[::1]'].includes(url.hostname), '发布测试只访问本机工作台')
+const publicView = 'https://xuyfh.github.io/atoms-demo/view.html'
+const localView = new URL('view.html', url).href
+const browser = await chromium.launch({ channel: process.env.CHROME_CHANNEL || undefined })
+try {
+  const author = await browser.newContext({ viewport: { width: 1360, height: 820 } })
+  const visitor = await browser.newContext({ viewport: { width: 375, height: 780 } })
+  const errors = []
+  for (const context of [author, visitor]) {
+    context.setDefaultTimeout(8500)
+    context.on('page', (p) => p.on('pageerror', (e) => errors.push(e.message)))
+    // Never reach a live deployment or start a paid generation.
+    await context.route('**/*', (route) => {
+      const target = new URL(route.request().url())
+      if (target.origin === url.origin && target.pathname.endsWith('/api/config'))
+        return route.fulfill({ json: { models: [], codex: false } })
+      return target.origin === url.origin && route.request().method() === 'GET'
+        ? route.continue()
+        : route.abort()
+    })
+  }
+  const page = await author.newPage()
+  // Exercise the copy button without changing the user's system clipboard.
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: {
+        async writeText(text) {
+          window.copied = text
+        },
+      },
+    })
+  })
+  const click = (name) => page.getByRole('button', { name, exact: true }).click()
+  const dialog = (name) => page.getByRole('dialog', { name, exact: true })
+  const ready = dialog('你的 app 已准备好上线')
+  const published = dialog('作品已上线')
+  const link = published.getByLabel('作品链接')
+  const preview = page.frameLocator('.sheet iframe').first()
+  const title = (frame, name) => frame.getByRole('heading', { name, exact: true }).waitFor()
+  async function add(frame, name) {
+    await frame.locator('#add').click()
+    await frame.locator('[name=name]').fill(name)
+    await frame.locator('#save').click()
+    await frame.getByText(name, { exact: true }).waitFor()
+  }
+  async function publish() {
+    await click('发布')
+    await ready.waitFor()
+    assert.ok(await ready.evaluate((d) => d.scrollWidth <= d.clientWidth + 1))
+    await click('立即上线')
+    const href = await link.inputValue()
+    assert.ok(href.startsWith(publicView + '#'))
+    assert.equal(await published.getByRole('link', { name: '打开作品' }).getAttribute('href'), href)
+    await click('复制链接')
+    await published.getByText('已复制', { exact: true }).waitFor()
+    assert.equal(await page.evaluate(() => window.copied), href)
+    await click('关闭')
+    return new URL(href).hash
+  }
+  async function open(context, hash, name) {
+    const tab = await context.newPage()
+    await tab.goto(localView + hash)
+    const frame = tab.frameLocator('iframe[title="分享的作品"]')
+    await title(frame, name)
+    assert.equal(await tab.getByLabel('应用需求').count(), 0)
+    assert.doesNotMatch(await tab.locator('iframe').getAttribute('sandbox'), /allow-same-origin/)
+    assert.ok(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    return { tab, frame }
+  }
+
+  await page.goto(url.href)
+  await title(preview, '富士山漫游记')
+  await click('发布')
+  await ready.waitFor()
+  await click('稍后')
+  await ready.waitFor({ state: 'detached' })
+  const first = await publish()
+  assert.equal(first, '#sample=1.travel-A')
+  await page.reload()
+  await click('分享')
+  assert.equal(await link.inputValue(), publicView + first)
+  await click('关闭')
+  await click('对比')
+  await click('采用此方案')
+  await preview.locator('html.cards').waitFor({ state: 'attached' })
+  assert.equal(await publish(), '#sample=1.travel-B')
+  console.log('PASS · 稍后、复制、刷新后分享和方案切换')
+
+  const prompt = '换成深色模式，标题改为「湖畔旅行」，EDITOR_ONLY_NOTE'
+  await page.getByLabel('应用需求').fill(prompt)
+  await click('发送需求')
+  await title(preview, '湖畔旅行')
+  await add(preview, '仅作者可见')
+  await page.setViewportSize({ width: 375, height: 780 })
+  const hash = await publish()
+  assert.match(hash, /^#app=1\.[A-Za-z0-9_-]+$/)
+  const html = gunzipSync(Buffer.from(hash.slice('#app=1.'.length), 'base64url')).toString('utf8')
+  assert.match(html, /^<!doctype html>/i)
+  assert.doesNotMatch(html, /EDITOR_ONLY_NOTE|仅作者可见|"versions":|"prompt":|forma:sandbox:/)
+  assert.ok(
+    (await page.locator('.sheet iframe').getAttribute('srcdoc')).endsWith(
+      html.replace(/^<!doctype html>\s*/i, ''),
+    ),
+  )
+  const shared = await open(visitor, hash, '湖畔旅行')
+  await shared.frame.locator('html.dark.cards').waitFor({ state: 'attached' })
+  assert.equal(await shared.frame.getByText('仅作者可见').count(), 0)
+  await add(shared.frame, '访客添加')
+  await shared.tab.reload()
+  await shared.frame.getByText('访客添加').waitFor()
+  const local = await open(author, hash, '湖畔旅行')
+  assert.equal(await local.frame.getByText(/仅作者可见|访客添加/).count(), 0)
+  await add(local.frame, '同浏览器访客')
+  await page.reload()
+  await preview.getByText('仅作者可见').waitFor()
+  assert.equal(await preview.getByText('同浏览器访客').count(), 0)
+  await open(visitor, first, '富士山漫游记')
+  console.log('PASS · 窄屏、自包含快照、跨浏览器打开、作者与访客数据隔离、旧链接可用')
+
+  const bad = await visitor.newPage()
+  await bad.goto(localView + '#app=1.broken')
+  await bad.getByRole('alert').getByText('无法打开作品').waitFor()
+  assert.equal(await bad.locator('iframe').count(), 0)
+  assert.deepEqual(errors, [])
+  console.log('PASS · 损坏链接不挂载作品')
+} finally {
+  await browser.close()
+}

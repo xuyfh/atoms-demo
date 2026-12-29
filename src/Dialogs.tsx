@@ -22,7 +22,9 @@ export function Dialog({
   title,
   onClose,
   children,
+  className,
 }: {
+  className?: string
   title: string
   onClose: () => void
   children: ReactNode
@@ -35,6 +37,7 @@ export function Dialog({
   }, [])
   return (
     <dialog
+      className={className}
       ref={ref}
       onCancel={onClose}
       onClick={(e) => {
