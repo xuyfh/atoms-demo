@@ -1,154 +1,257 @@
-import { useState, type ReactNode } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import {
   Check,
-  Code2,
+  CodeXml,
   Columns2,
-  Copy,
   Eye,
-  FileCode2,
   Maximize,
   Minimize,
   Monitor,
   RotateCw,
   Smartphone,
-  Map,
-  Timer,
-  ListChecks,
-  Wallet,
-  PanelsTopLeft,
-  ArrowUpRight,
+  LayoutGrid,
+  FolderOpen,
+  Ellipsis,
+  NotebookPen,
+  SquareTerminal,
+  House,
+  ChevronDown,
+  SquareArrowOutUpRight,
+  MousePointerSquareDashed,
+  Type,
+  Palette,
+  PanelBottom,
+  ChevronsRight,
 } from 'lucide-react'
 import { Preview } from './Preview'
-import { type AppFile, type Kind, type Revision, ideas, labels, kinds } from './model'
-export type View = 'preview' | 'code' | 'compare'
+import { Menu } from './Menu'
+import type { Project, AppFile } from './model'
+import type { PanelView } from './Panels'
+import type { DesignMode, DesignTarget } from './design'
+import { publish } from './publish'
+
+const Panels = lazy(() => import('./Panels').then((m) => ({ default: m.Panels })))
+export type View = 'preview' | 'compare' | PanelView
 type Props = {
-  rev?: Revision
+  project: Project
   view: View
   setView: (v: View) => void
   choose: (i: number) => void
   warn: (msg: string) => void
   fullscreen: boolean
   expand: () => void
-  example: (s: string) => void
   busy: boolean
+  collapsed: boolean
+  restore: () => void
+  design: DesignMode
+  switchDesign: (next: DesignMode) => void
+  select: (t: DesignTarget) => void
+  edit: (html: string, summary: string) => void
+  temp: string | null
+  showHistory: () => void
+  share: () => void
 }
-const icons: Record<Kind, ReactNode> = {
-  travel: <Map />,
-  budget: <Wallet />,
-  focus: <Timer />,
-  tracker: <ListChecks />,
-  board: <PanelsTopLeft />,
-}
-export function Gallery({ example, busy }: Pick<Props, 'example' | 'busy'>) {
+const tabs = [
+  ['preview', '预览', Eye],
+  ['overview', '概览', LayoutGrid],
+  ['code', '代码', CodeXml],
+  ['assets', '素材', FolderOpen],
+  ['compare', '对比', Columns2],
+] as const
+const tools = [
+  ['select', '选择元素', MousePointerSquareDashed],
+  ['text', '修改文本', Type],
+  ['theme', '主题', Palette],
+] as const
+function DesignBar({ design, switchDesign }: Pick<Props, 'design' | 'switchDesign'>) {
+  const focused = design === 'select' || design === 'text'
   return (
-    <div className="gallery">
-      <img src="./mark.svg" alt="" />
-      <h1>想做一个什么应用？</h1>
-      <p>输入你的想法，或者从一个示例开始。</p>
-      <div className="starter-grid">
-        {kinds.map((k) => (
-          <button key={k} disabled={busy} onClick={() => example(ideas[k])}>
-            <i className={k}>{icons[k]}</i>
-            <b>{labels[k]}</b>
-            <ArrowUpRight />
+    <div className="design-bar" role="group" aria-label="可视化编辑">
+      {tools.map(([mode, label, Icon]) =>
+        focused && design !== mode ? null : (
+          <button
+            key={mode}
+            aria-label={label}
+            aria-pressed={design === mode}
+            title={label}
+            onClick={() => switchDesign(design === mode ? null : mode)}
+          >
+            <Icon />
           </button>
-        ))}
-      </div>
+        ),
+      )}
+      {focused && (
+        <>
+          <span>{design === 'text' ? '点击文本内容进行修改' : '点击元素添加到对话'}</span>
+          <button className="exit" onClick={() => switchDesign(null)}>
+            退出
+          </button>
+        </>
+      )}
     </div>
   )
 }
-function Code({ file, warn }: { file: AppFile; warn: Props['warn'] }) {
-  const [copied, setCopied] = useState(false)
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(file.html)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 2000)
-    } catch {
-      warn('无法访问剪贴板，请手动选择代码复制。')
-    }
+
+async function openTab(file: AppFile, warn: Props['warn']) {
+  const tab = window.open('about:blank', '_blank')
+  if (!tab) return warn('浏览器阻止了新标签页，请允许弹窗后重试。')
+  tab.opener = null
+  try {
+    const url = new URL('./view.html', location.href)
+    url.hash = await publish(file.html)
+    tab.location.replace(url.href)
+  } catch (err) {
+    tab.close()
+    warn(err instanceof Error ? err.message : '打开预览失败')
   }
-  return (
-    <div className="code">
-      <div>
-        <FileCode2 />
-        index.html<small>{(new Blob([file.html]).size / 1024).toFixed(1)} KB</small>
-        <button onClick={copy}>
-          {copied ? <Check /> : <Copy />}
-          {copied ? '已复制' : '复制代码'}
-        </button>
-      </div>
-      <pre tabIndex={0}>
-        {file.html.split('\n').map((line, i) => (
-          <span key={i}>
-            <i>{i + 1}</i>
-            <code>{line || ' '}</code>
-          </span>
-        ))}
-      </pre>
-    </div>
-  )
 }
-export function Workspace({ rev, view, setView, choose, warn, fullscreen, expand, example, busy }: Props) {
+
+export function Workspace({
+  project,
+  view,
+  setView,
+  choose,
+  warn,
+  fullscreen,
+  expand,
+  busy,
+  design,
+  switchDesign,
+  select,
+  edit,
+  temp,
+  showHistory,
+  share,
+  collapsed,
+  restore,
+}: Props) {
   const [mobile, setMobile] = useState(false)
+  const [bar, showBar] = useState(true)
   const [reload, load] = useState(0)
-  const tabs = [
-    ['preview', '预览', <Eye />],
-    ['code', '代码', <Code2 />],
-    ['compare', '对比', <Columns2 />],
-  ] as const
-  if (!rev)
-    return (
-      <section className="workspace empty">
-        <Gallery example={example} busy={busy} />
-      </section>
-    )
+  const [sections, setSections] = useState<string[]>([])
+  const [jump, navigate] = useState<{ index: number }>()
+  const rev = project.versions[project.active]
   const file = rev.files[rev.chosen]
   const comparing = view === 'compare' && rev.files.length > 1
-  const frame = (f: AppFile) => <Preview file={f} warn={warn} key={f.id + reload} />
+  const viewport = view === 'preview'
+  const phone = mobile ? '桌面预览' : '手机预览'
+  const more = view === 'logs' ? '执行记录' : view === 'notes' ? '笔记本' : ''
+  function refresh() {
+    load((n) => n + 1)
+    navigate(undefined)
+  }
+  const frame = (f: AppFile) => (
+    <Preview
+      key={f.id + reload}
+      file={viewport && temp !== null ? { ...f, html: temp } : f}
+      transient={temp !== null}
+      warn={warn}
+      design={viewport ? design : null}
+      onSections={viewport ? setSections : undefined}
+      jump={jump}
+      onSelect={viewport ? select : undefined}
+      onEdit={viewport ? edit : undefined}
+    />
+  )
   return (
     <section className={'workspace ' + (fullscreen ? 'fullscreen' : '')}>
       <div className="toolbar">
+        {collapsed && (
+          <button className="icon restore-chat" aria-label="展开对话" title="展开对话" onClick={restore}>
+            <ChevronsRight />
+          </button>
+        )}
         <div className="tabs">
-          {tabs.map(([tab, label, icon]) =>
+          {tabs.map(([tab, label, Icon]) =>
             tab === 'compare' && rev.files.length < 2 ? null : (
-              <button key={tab} onClick={() => setView(tab)} aria-pressed={tab === view}>
-                {icon}
-                {label}
+              <button
+                key={tab}
+                aria-label={label}
+                title={label}
+                aria-pressed={view === tab}
+                onClick={() => setView(tab)}
+              >
+                <Icon />
+                {view === tab && <span>{label}</span>}
               </button>
             ),
           )}
+          <Menu
+            label="更多工具"
+            side={more ? 'chosen' : ''}
+            trigger={
+              <>
+                <Ellipsis />
+                {more && <span>{more}</span>}
+              </>
+            }
+          >
+            <button onClick={() => setView('logs')}>
+              <SquareTerminal />
+              执行记录
+            </button>
+            <button onClick={() => setView('notes')}>
+              <NotebookPen />
+              笔记本
+            </button>
+            {viewport && (
+              <button
+                onClick={() => {
+                  switchDesign(null)
+                  showBar(!bar)
+                }}
+              >
+                <PanelBottom />
+                {bar ? '隐藏编辑工具' : '显示编辑工具'}
+              </button>
+            )}
+            <button onClick={expand}>
+              {fullscreen ? <Minimize /> : <Maximize />}
+              {fullscreen ? '退出全屏' : '全屏'}
+            </button>
+          </Menu>
         </div>
-        {view === 'preview' && (
-          <div className="devices">
-            <button
-              className="icon"
-              onClick={() => setMobile(false)}
-              aria-pressed={!mobile}
-              aria-label="桌面预览"
-              title="桌面预览"
-            >
-              <Monitor />
-            </button>
-            <button
-              className="icon"
-              onClick={() => setMobile(true)}
-              aria-pressed={mobile}
-              aria-label="手机预览"
-              title="手机预览"
-            >
-              <Smartphone />
-            </button>
-          </div>
-        )}
         <div className="tools">
-          {view !== 'code' && (
-            <button
-              className="icon"
-              onClick={() => load((n) => n + 1)}
-              title="刷新预览"
-              aria-label="刷新预览"
-            >
+          {viewport && (
+            <>
+              <button
+                className="icon device"
+                aria-label={phone}
+                title={phone}
+                onClick={() => setMobile(!mobile)}
+              >
+                {mobile ? <Smartphone /> : <Monitor />}
+              </button>
+              <Menu
+                side="sections"
+                label="页面导航"
+                trigger={
+                  <>
+                    <House />
+                    <span>{sections[(jump?.index ?? 0) - 1] || '首页'}</span>
+                    <ChevronDown />
+                  </>
+                }
+              >
+                {['首页', ...sections].map((s, i) => (
+                  <button key={i} onClick={() => navigate({ index: i })}>
+                    {s}
+                    {(jump?.index ?? 0) === i && <Check />}
+                  </button>
+                ))}
+              </Menu>
+              <button
+                className="icon external"
+                title="在新标签页中打开"
+                aria-label="在新标签页中打开"
+                onClick={() => openTab(temp !== null ? { ...file, html: temp } : file, warn)}
+              >
+                <SquareArrowOutUpRight />
+              </button>
+            </>
+          )}
+          {(viewport || comparing) && (
+            <button className="icon" title="重新加载预览" aria-label="刷新预览" onClick={refresh}>
               <RotateCw />
             </button>
           )}
@@ -170,7 +273,7 @@ export function Workspace({ rev, view, setView, choose, warn, fullscreen, expand
                 <b>方案 {f.opts.variant}</b>
                 <small>{f.model}</small>
                 <button disabled={busy} onClick={() => choose(i)}>
-                  {rev.chosen === i ? (
+                  {i === rev.chosen ? (
                     <>
                       <Check />
                       当前方案
@@ -184,8 +287,17 @@ export function Workspace({ rev, view, setView, choose, warn, fullscreen, expand
             </div>
           ))
         ) : (
-          <div className={'sheet ' + (view === 'preview' && mobile ? 'phone' : '')}>
-            {view === 'code' ? <Code file={file} warn={warn} /> : frame(file)}
+          <div className={'sheet ' + (viewport && mobile ? 'phone' : '')}>
+            {view === 'preview' || view === 'compare' ? (
+              <>
+                {frame(file)}
+                {!busy && bar && <DesignBar design={design} switchDesign={switchDesign} />}
+              </>
+            ) : (
+              <Suspense fallback={<div className="opening">正在打开…</div>}>
+                <Panels {...{ view, project, file, showHistory, share, edit, warn, busy }} />
+              </Suspense>
+            )}
           </div>
         )}
       </div>

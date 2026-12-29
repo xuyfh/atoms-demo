@@ -1,4 +1,5 @@
 import { check } from './sandbox'
+import { buildPrompt } from './buildPrompt.mjs'
 import { readGeneration, startStep, type Report } from './runs'
 import {
   type AppFile,
@@ -17,6 +18,7 @@ import { travel } from './travel'
 import { recipe } from './recipes'
 
 const vocabulary: Record<Kind, string> = {
+  draw: '抽奖 转盘 幸运转盘 礼物抽奖 抽奖游戏 抽奖转盘 幸运抽奖 raffle spin lottery',
   travel: '富士山 旅行 旅程 行程 旅途 日游 自由行 旅游 出游 日本 河口湖 攻略 travel trip itinerary fuji',
   board:
     '看板 项目 进度 项目管理 任务管理 任务清单 待办 代办 优先级 拖拽 协作 截止日期 todo todos kanban board tasks',
@@ -94,9 +96,7 @@ function plan(prompt: string, previous: AppFile | undefined, variant: Variant, d
       ? prior
       : detected
   if (!kind || (previous && !prior && !detected))
-    throw Error(
-      '本地引擎支持旅行、看板、专注、记账和打卡。试试示例，或在模型设置中连接大模型来生成其他应用。',
-    )
+    throw Error('本地引擎支持旅行、看板、专注、记账、打卡和抽奖。试试示例，或在模型设置中连接大模型。')
   const same = previous?.kind === kind
   const options: Options = same ? { ...previous.opts } : { variant }
   if (same && !style && !detected && !/\d|[一二三四五六七八九十]天|[一二三四五六七八九十]日/.test(prompt))
@@ -104,14 +104,15 @@ function plan(prompt: string, previous: AppFile | undefined, variant: Variant, d
   if (title) options.title = title
   if (color) options.accent = color
   if (dark.test(prompt) || light.test(prompt)) options.dark = dark.test(prompt)
+  else if (kind === 'draw' && !same) options.dark = variant === 'A'
   if (radius.test(prompt)) options.square = prompt.includes('直角')
   if (resize.test(prompt)) options.scale = /缩小|小字|字体.*小/.test(prompt) ? 0.92 : 1.12
   if (dual) options.variant = variant
   else if (alt.test(prompt)) options.variant = options.variant === 'A' ? 'B' : 'A'
   if (!same) options.prompt = prompt
-  else if (!style || /\d+\s*(天|日|分|元)/.test(prompt)) {
+  else if (!style || /\d+\s*(天|日|分|元|次)/.test(prompt)) {
     // Keep other parameters (e.g. trip date or break duration) across targeted edits.
-    if (kind === 'travel' || kind === 'budget' || kind === 'focus') {
+    if (kind === 'travel' || kind === 'budget' || kind === 'focus' || kind === 'draw') {
       const part =
         kind === 'focus' && !/专注|番茄|休息|工作|学习|暂停|放松/.test(prompt) && /\d+\s*分/.test(prompt)
           ? '专注 ' + prompt.match(/\d+\s*分/)![0]
@@ -176,8 +177,6 @@ export async function config(): Promise<Capabilities> {
     return offline
   }
 }
-const system =
-  '你是资深产品设计师与前端开发者。根据用户需求输出完整可独立运行的单文件 HTML，以 <!DOCTYPE html> 开始。不要 Markdown 或解释。精致、响应式、可直接操作的产品界面，内联 CSS 和原生 JS，内联 SVG 或 CSS 插图，使用 localStorage 保存数据，禁用外部资源、网络请求、导航、弹窗、表单跳转和 eval。若已有源码，保留功能、存储键与用户未要求改变的细节。页面语言默认简体中文。'
 async function remote(
   prompt: string,
   previous: AppFile | undefined,
@@ -194,14 +193,7 @@ async function remote(
     ? {
         model,
         messages: [
-          {
-            role: 'system',
-            content:
-              system +
-              (variant === 'B'
-                ? '采用有辨识度的非对称卡片布局、暖色和醒目的主操作。'
-                : '采用清爽现代的分栏布局、克制的中性色与精致留白。'),
-          },
+          { role: 'system', content: buildPrompt(variant) },
           { role: 'user', content: (source ? '现有源码：\n' + source + '\n\n' : '') + '需求：' + prompt },
         ],
         stream: false,

@@ -1,0 +1,31 @@
+.design-editor textarea {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 12px;
+  resize: vertical;
+  max-height: 50dvh;
+}
+.design-editor textarea:focus {
+  border-color: #4766ff;
+  box-shadow: 0 0 0 3px #4766ff12;
+}
+.design-actions {
+  margin-top: 16px;
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+.design-actions button {
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  min-width: 76px;
+  padding: 8px 16px;
+}
+.design-actions .primary {
+  background: #4766ff;
+  color: white;
+  border-color: transparent;
+}
+.design-actions .primary:enabled:hover {
+  background: #3451e7;
+}

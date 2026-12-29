@@ -1,4 +1,5 @@
 import { board } from './recipes/board'
+import { draw } from './draw'
 import { focus } from './recipes/focus'
 import { budget } from './recipes/budget'
 import { tracker } from './recipes/tracker'
@@ -65,6 +66,7 @@ function initialTasks(prompt: string) {
 }
 
 export function recipe(kind: Recipe, opts: Options): string {
+  if (kind === 'draw') return draw(opts)
   const page = { board, focus, budget, tracker }[kind]
   const accent = opts.accent && /^#[\da-f]{6}$/i.test(opts.accent) ? opts.accent : page.color
   const [r, g, b] = [1, 3, 5]

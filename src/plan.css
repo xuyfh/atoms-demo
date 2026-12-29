@@ -1,0 +1,188 @@
+.plan {
+  container-type: inline-size;
+  margin-top: 20px;
+  color: #26272c;
+}
+.plan .plan-author,
+.plan .plan-heading,
+.plan .plan-actions,
+.plan .plan-option {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.plan .plan-author {
+  margin-bottom: 11px;
+  font-size: 14px;
+  color: #54565e;
+}
+.plan .plan-author > span {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  color: #315099;
+  background: linear-gradient(140deg, #dfebff, #d1deff);
+  border-radius: 50%;
+}
+.plan .plan-author small {
+  font-size: 12px;
+  color: #797c83;
+  border-left: 1px solid #dedfe4;
+  padding-left: 10px;
+  line-height: 1.2;
+}
+.plan .plan-author small:last-child {
+  margin-left: auto;
+  border: 0;
+  font-size: 11px;
+}
+.plan .plan-card {
+  background: #f8f8f9;
+  border: 1px solid #e9e9ed;
+  padding: 15px;
+  border-radius: 16px;
+  font-size: 13px;
+  line-height: 1.65;
+}
+.plan fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.plan legend,
+.plan .plan-heading {
+  font-size: 14px;
+  line-height: 1.55;
+  font-weight: 600;
+  padding: 0;
+}
+.plan legend {
+  margin-bottom: 4px;
+}
+.plan .plan-option {
+  cursor: pointer;
+  margin-top: 7px;
+  padding: 8px 11px;
+  background: white;
+  border: 1px solid #ebecf0;
+  border-radius: 10px;
+  transition:
+    border-color 0.15s,
+    background-color 0.15s;
+}
+.plan .plan-option:hover {
+  border-color: #bec9fa;
+}
+.plan .plan-option:has(input:checked) {
+  background: #f0f3ff;
+  border-color: #98acff;
+  color: #334fc1;
+}
+.plan .plan-option input {
+  margin: 0;
+  accent-color: #4565ff;
+  width: 15px;
+  height: 15px;
+  cursor: pointer;
+}
+.plan .plan-scene {
+  display: block;
+  margin-top: 14px;
+  font-weight: 500;
+}
+.plan .plan-scene span {
+  font-weight: 400;
+  color: #848790;
+  margin-left: 3px;
+  font-size: 12px;
+}
+.plan .plan-input,
+.plan textarea {
+  width: 100%;
+  display: block;
+  min-width: 0;
+  margin-top: 7px;
+  border: 1px solid #e3e4e9;
+  background: #fff;
+  border-radius: 10px;
+  padding: 9px 11px;
+  color: #393b45;
+  font: inherit;
+  font-weight: 400;
+}
+.plan .plan-input::placeholder {
+  color: #93959d;
+}
+.plan .plan-input:focus,
+.plan textarea:focus {
+  outline: none;
+  border-color: #8fa5ff;
+  box-shadow: 0 0 0 2px #4868ff12;
+}
+.plan .plan-heading {
+  justify-content: space-between;
+}
+.plan .plan-heading button {
+  font-size: 12px;
+  color: #4663d0;
+}
+.plan .plan-card p {
+  font-size: 12px;
+  color: #747681;
+  line-height: 1.55;
+  margin: 5px 0 9px;
+}
+.plan textarea {
+  field-sizing: content;
+  min-height: 150px;
+  max-height: max(260px, 55vh);
+  resize: vertical;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
+}
+.plan .plan-card small {
+  margin-top: 8px;
+  color: #966026;
+  line-height: 1.65;
+}
+.plan .plan-actions {
+  justify-content: space-between;
+  margin-top: 14px;
+}
+.plan .plan-actions button {
+  font-size: 12px;
+  color: #676976;
+  min-height: 34px;
+  gap: 5px;
+}
+.plan .plan-actions button:hover:enabled {
+  color: #1c2031;
+}
+.plan .plan-actions .plan-next {
+  font-size: 13px;
+  color: white;
+  background: #4565ff;
+  padding: 0 14px;
+  border-radius: 10px;
+}
+.plan .plan-next svg {
+  width: 15px;
+  height: 15px;
+  stroke-width: 2;
+}
+.plan .plan-actions .plan-next:hover:enabled {
+  background: #3452dd;
+  color: white;
+}
+@container (max-width: 275px) {
+  .plan .plan-card {
+    padding: 11px;
+  }
+  .plan .plan-actions .plan-next {
+    padding: 0 9px;
+    font-size: 12px;
+  }
+}

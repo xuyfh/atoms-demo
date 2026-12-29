@@ -1,36 +1,66 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   ArrowDown,
   ArrowUp,
-  ArrowUpRight,
+  Copy,
+  House,
+  Coffee,
+  Folders,
   Check,
   ChevronDown,
   CircleAlert,
   Columns2,
   FileCode2,
-  MessageSquareText,
+  CopyPlus,
+  Paperclip,
+  Hammer,
+  ClipboardList,
+  SlidersHorizontal,
+  MousePointerSquareDashed,
+  Folder,
+  CheckCircle2,
+  Circle,
   Plus,
   Square,
-  SwatchBook,
-  Moon,
-  Sun,
-  LayoutTemplate,
   Laptop,
   Bot,
   X,
 } from 'lucide-react'
 import { Timeline } from './Timeline'
-import { current, type Attempt, type Project, type Revision, type Mode } from './model'
+import { Menu } from './Menu'
+import { TeamFaces } from './TeamFaces'
+import { Plan, shouldClarify } from './Plan'
+import type { DesignMode, DesignTarget } from './design'
+import { current, kinds, ideas, labels, type Attempt, type Project, type Revision, type Mode } from './model'
+const Themes = lazy(() => import('./Themes').then((m) => ({ default: m.Themes })))
 interface Props {
   project: Project
   open: (i: number) => void
-  create: () => void
+  clone: (i: number) => void
+  tasks: 'closed' | 'pill' | 'open'
+  setTasks: (v: Props['tasks']) => void
+  saved: string
+  brief: string
+  setBrief: (s: string) => void
+  projects: () => void
+  sample: () => void
+  target?: DesignTarget
+  dismissTarget: () => void
+  design: DesignMode
+  closeThemes: () => void
+  preview: (html: string | null) => void
+  edit: (html: string, summary: string) => void
+  warn: (s: string) => void
+  home: boolean
+  recent: Project[]
+  selectProject: (p: Project) => void
+  publish: () => void
   configure: () => void
   mode: Mode
   model: string
   input: string
   change: (s: string) => void
-  send: (s: string) => void
+  send: (s: string, request?: string) => void
   cancel: () => void
   attempt?: Attempt
   problem: string
@@ -39,18 +69,54 @@ interface Props {
   toggle: () => void
   showHistory: () => void
 }
-function Prompt({ text }: { text: string }) {
+function Prompt({ text, originalRequest }: { text: string; originalRequest?: string }) {
+  const [copied, copy] = useState(false)
+  const label = originalRequest || text
+  async function copyText() {
+    try {
+      await navigator.clipboard.writeText(text)
+      copy(true)
+      window.setTimeout(() => copy(false), 1600)
+    } catch {
+      const range = document.createRange()
+      const selection = window.getSelection()
+      const prompt = ref.current
+      if (selection && prompt) {
+        range.selectNodeContents(prompt)
+        selection.removeAllRanges()
+        selection.addRange(range)
+      }
+    }
+  }
+  const ref = useRef<HTMLDivElement>(null)
   return (
-    <div className="bubble">
-      {text.length > 100 ? (
-        <details>
-          <summary>{text.slice(0, 34)}…</summary>
-          {text}
+    <>
+      <div className="prompt">
+        <button onClick={copyText} aria-label="复制需求" title={copied ? '已复制' : '复制需求'}>
+          {copied ? <Check /> : <Copy />}
+        </button>
+        <div className="bubble" ref={ref}>
+          {label.length > 100 ? (
+            <details>
+              <summary>{label.slice(0, 34)}…</summary>
+              {label}
+            </details>
+          ) : (
+            label
+          )}
+        </div>
+      </div>
+      {originalRequest && (
+        <details className="confirmed-plan">
+          <summary>
+            <ClipboardList />
+            已确认的构建计划 <small>只读</small>
+            <ChevronDown />
+          </summary>
+          <p>{text}</p>
         </details>
-      ) : (
-        text
       )}
-    </div>
+    </>
   )
 }
 function Message({
@@ -58,6 +124,7 @@ function Message({
   trackScroll,
   index,
   onOpen,
+  onClone,
   active,
   busy,
 }: {
@@ -65,13 +132,14 @@ function Message({
   trackScroll: () => void
   index: number
   onOpen: () => void
+  onClone: () => void
   active: boolean
   busy: boolean
 }) {
   const file = rev.files[rev.chosen]
   return (
     <article data-current={active}>
-      <Prompt text={rev.prompt} />
+      <Prompt text={rev.prompt} originalRequest={rev.originalRequest} />
       {rev.runs?.length ? (
         <Timeline
           runs={rev.runs}
@@ -89,19 +157,26 @@ function Message({
         </div>
       )}
       <p>{rev.summary}</p>
-      <button className="artifact" onClick={onOpen} disabled={busy}>
-        <span className="file-icon">
-          <FileCode2 />
-        </span>
-        <span>
-          <b>{file.title}</b>
-          <small>
-            v{index + 1} {rev.files.length > 1 ? ' · 2 个方案' : ' · index.html'}
-            {active ? ' · 当前版本' : ''}
-          </small>
-        </span>
-        <ArrowUpRight />
-      </button>
+      <div className="revision">
+        <button className="artifact" onClick={onOpen} disabled={busy}>
+          <span className="file-icon">
+            <FileCode2 />
+          </span>
+          <span>
+            <b>
+              版本 {index + 1} · {file.title}
+            </b>
+            <small>
+              v{index + 1} {rev.files.length > 1 ? ' · 2 个方案' : ' · index.html'}
+              {active ? ' · 当前版本' : ''}
+            </small>
+          </span>
+        </button>
+        <button className="clone" disabled={busy} onClick={onClone}>
+          <CopyPlus />
+          克隆
+        </button>
+      </div>
       {rev.files.some((f) => f.issues) && (
         <details className="checks">
           <summary>
@@ -121,8 +196,26 @@ function Message({
 }
 export function Chat({
   project,
+  brief,
+  setBrief,
+  projects,
+  sample,
   open,
-  create,
+  clone,
+  tasks,
+  setTasks,
+  saved,
+  target,
+  dismissTarget,
+  design,
+  closeThemes,
+  preview,
+  edit,
+  warn,
+  home,
+  recent,
+  selectProject,
+  publish,
   configure,
   mode,
   model,
@@ -137,6 +230,10 @@ export function Chat({
   toggle,
   showHistory,
 }: Props) {
+  const [planning, setPlanning] = useState(false)
+  const attachment = useRef<HTMLInputElement>(null)
+  const draftRef = useRef(input)
+  draftRef.current = input
   const busy = !!attempt
   const pending = attempt ?? project.lastAttempt
   const follow = useRef(true)
@@ -144,6 +241,36 @@ export function Chat({
   const log = useRef<HTMLDivElement>(null)
   const box = useRef<HTMLTextAreaElement>(null)
   const file = current(project)
+  const theme = design === 'theme' && !!file
+  const landing = home && !brief
+  function fill(value: string) {
+    clear()
+    change(value)
+    box.current?.focus()
+  }
+  async function attach(file: File) {
+    if (file.size > 16000) return warn('请选用不超过 4000 字的文本。')
+    try {
+      const text = await file.text()
+      if (text.includes('\0') || text.includes('�')) return warn('请使用 UTF-8 编码的纯文本。')
+      const next = [draftRef.current, text].filter(Boolean).join('\n')
+      if (next.length > 4000) return warn('合并后超过 4000 字，请精简后重试。')
+      fill(next)
+    } catch {
+      warn('读取附件失败，请换一个文本文件。')
+    }
+  }
+  function submit() {
+    if (!input.trim() || busy || brief) return
+    if (theme) closeThemes()
+    const text = target ? input.trim() + '\n目标元素（仅供定位）' + JSON.stringify(target) : input.trim()
+    if (text.length > 4000) return warn('选择的元素也会占用字数，请缩短需求。')
+    if (planning || (!file && shouldClarify(text))) {
+      clear()
+      setBrief(text)
+      change('')
+    } else send(text)
+  }
   const recorded = project.versions[project.active]?.recorded
   const trackScroll = useCallback(() => {
     const target = log.current
@@ -165,7 +292,7 @@ export function Chat({
     const position = () => {
       if (!target.clientHeight) return
       const timeline =
-        recorded && !pending
+        recorded && !pending && !brief
           ? target.querySelector<HTMLElement>('article[data-current=true] .timeline')
           : null
       if (timeline) {
@@ -186,57 +313,135 @@ export function Chat({
       observer.disconnect()
       target.removeEventListener('toggle', trackScroll, true)
     }
-  }, [project.id, project.versions.length, project.active, pending?.id, recorded, toBottom, trackScroll])
+  }, [
+    project.id,
+    project.versions.length,
+    project.active,
+    pending?.id,
+    recorded,
+    theme,
+    brief,
+    toBottom,
+    trackScroll,
+  ])
   useEffect(() => {
-    const t = box.current!
+    const t = box.current
+    if (!t) return
     t.style.height = 'auto'
     t.style.height = Math.min(150, t.scrollHeight) + 'px'
-  }, [input])
+  }, [input, brief])
   const suggestions = [
+    ...(mode !== 'local' && file
+      ? [
+          project.example
+            ? { name: '保存冲煮记录', text: '增加冲煮记录，保存当前配方和日期，可再次载入或删除。' }
+            : file.kind === 'travel'
+              ? { name: '添加每日预算', text: '为每一天增加预算和可编辑的花费，合计并提示超支。' }
+              : { name: '优化手机体验', text: '优化手机布局和触控范围，保留桌面视觉与已有功能。' },
+        ]
+      : []),
     {
       name: file?.opts.dark ? '浅色模式' : '深色模式',
       text: file?.opts.dark ? '改成浅色模式' : '改成深色模式',
-      icon: file?.opts.dark ? <Sun /> : <Moon />,
     },
-    { name: '换个布局', text: '换个布局，保留现有内容', icon: <LayoutTemplate /> },
-    {
-      name: '调整配色',
-      text: file?.opts.accent === '#8152d9' ? '主题色改为蓝色' : '主题色改为紫色',
-      icon: <SwatchBook />,
-    },
+    { name: '换个布局', text: '换个布局，保留现有内容' },
+    { name: '调整配色', text: file?.opts.accent === '#8152d9' ? '主题色改为蓝色' : '主题色改为紫色' },
   ]
+  const steps = file
+    ? ([
+        ['创建项目', true],
+        ['生成可交互预览', true],
+        ['继续修改作品', project.versions.length > 1],
+        ['发布当前版本', !!file.published],
+      ] as const)
+    : []
   return (
-    <aside className="chat">
-      <div className="chat-head">
-        <MessageSquareText />
-        创作对话
-        <button
-          className="new-project"
-          aria-label="新建项目"
-          title="新建项目"
-          onClick={create}
-          disabled={busy}
-        >
-          <Plus />
-          新建项目
-        </button>
-      </div>
-      <div className="conversation">
+    <aside className={'chat' + (landing ? ' landing' : !file ? ' centered' : '')}>
+      {landing && (
+        <>
+          <nav className="recents" aria-label="最近项目">
+            <button className="current-home" onClick={() => box.current?.focus()}>
+              <House />
+              首页
+            </button>
+            <button onClick={projects}>
+              <Folders />
+              项目
+            </button>
+            <button onClick={sample}>
+              <Coffee />
+              执行过程示例
+            </button>
+            <button onClick={configure}>
+              <SlidersHorizontal />
+              模型与连接
+            </button>
+            <h2>最近</h2>
+            {recent.map((p) => (
+              <button key={p.id} onClick={() => selectProject(p)}>
+                <Folder />
+                <span>{p.name}</span>
+              </button>
+            ))}
+          </nav>
+          <div className="welcome">
+            <TeamFaces />
+            <h1>你今天会构建什么？</h1>
+          </div>
+        </>
+      )}
+      {theme && (
+        <Suspense fallback={<div className="opening">正在打开主题…</div>}>
+          <Themes key={file.id} file={file} close={closeThemes} preview={preview} apply={edit} />
+        </Suspense>
+      )}
+      {file && !theme && tasks !== 'closed' && (
+        <div className={'tasks ' + tasks}>
+          <div>
+            <button
+              onClick={() => setTasks(tasks === 'open' ? 'pill' : 'open')}
+              aria-expanded={tasks === 'open'}
+            >
+              <b>持续构建</b>
+              <span>
+                {steps.map(([name, done]) => (
+                  <i key={name} className={done ? 'done' : ''} />
+                ))}
+              </span>
+              {steps.filter(([, v]) => v).length} / {steps.length}
+            </button>
+            <button aria-label="隐藏任务" onClick={() => setTasks('closed')}>
+              <X />
+            </button>
+          </div>
+          {tasks === 'open' &&
+            steps.map(([name, done], i) => (
+              <button
+                key={name}
+                disabled={busy}
+                onClick={() => {
+                  setTasks('pill')
+                  if (i === 3) publish()
+                  else if (i === 2) box.current?.focus()
+                  else if (i === 1) open(project.active)
+                  else showHistory()
+                }}
+              >
+                {done ? <CheckCircle2 /> : <Circle />}
+                {name}
+              </button>
+            ))}
+        </div>
+      )}
+      <div className={'conversation' + (theme || landing ? ' concealed' : '')}>
         <div className="messages" ref={log} onScroll={trackScroll} aria-live="polite">
-          {!file && !pending && (
-            <div className="intro">
-              <div className="byline">
-                <img src="./mark.svg" alt="" />
-                Forma
-              </div>
-              <p>描述你希望用户能做的事，生成后可以直接试用并继续修改。</p>
-              <p>
-                {mode === 'local'
-                  ? '本地支持旅行、看板、计时、记账和打卡。想做其他应用，可以连接大模型。'
-                  : '已连接模型。试试描述一个具体场景，并指定你想要的配色和交互。'}
-              </p>
-            </div>
-          )}
+          <div className="message-date">
+            {new Date(project.versions[0]?.time || project.updated).toLocaleDateString('zh-CN', {
+              month: 'long',
+              day: 'numeric',
+              year: 'numeric',
+            })}
+          </div>
           {project.versions.map((v, i) => (
             <Message
               rev={v}
@@ -245,12 +450,35 @@ export function Chat({
               index={i}
               active={project.active === i}
               onOpen={() => open(i)}
+              onClone={() => clone(i)}
               busy={busy}
             />
           ))}
-          {pending && (
+          {brief && (
+            <article>
+              <Prompt text={brief} />
+              <Plan
+                key={brief}
+                prompt={brief}
+                local={mode === 'local'}
+                hasFile={!!file}
+                cancel={() => {
+                  setBrief('')
+                  change(brief)
+                  dismissTarget()
+                }}
+                confirm={(text) => {
+                  setBrief('')
+                  dismissTarget()
+                  change(text)
+                  send(text, brief)
+                }}
+              />
+            </article>
+          )}
+          {pending && !brief && (
             <article key={pending.id}>
-              <Prompt text={pending.prompt} />
+              <Prompt text={pending.prompt} originalRequest={pending.originalRequest} />
               <Timeline
                 runs={pending.runs}
                 model={model}
@@ -268,107 +496,209 @@ export function Chat({
         )}
       </div>
       <div className="compose">
-        {problem && (
-          <div role="alert" className="problem">
-            <CircleAlert />
-            <span>{problem}</span>
-            <button aria-label="关闭提示" onClick={clear}>
-              <X />
-            </button>
-          </div>
-        )}
-        {file && !busy && project.active !== project.versions.length - 1 && (
-          <button className="restore-info" onClick={showHistory}>
-            <Check />
-            正在编辑 v{project.active + 1}，修改将另存为新版本
-          </button>
-        )}
-        {file && !file.kind && mode === 'local' && !busy ? (
-          <div className="suggest">
-            <button onClick={configure}>
-              <Bot />
-              连接模型继续编辑
-            </button>
-            <button onClick={showHistory}>查看版本</button>
-          </div>
-        ) : (
-          file &&
-          !busy && (
-            <div className="suggest">
-              {suggestions.map((s) => (
-                <button
-                  key={s.name}
-                  onClick={() => {
-                    change(s.text)
-                    box.current?.focus()
-                  }}
-                >
-                  {s.icon}
-                  {s.name}
-                </button>
-              ))}
-            </div>
-          )
-        )}
-        {mode === 'codex' && (
-          <small className="usage">
-            {dual ? 'Codex 将并行生成两版，使用本机账号额度。' : '使用本机 Codex 额度，最长等待 10 分钟。'}
-          </small>
-        )}
-        <div className="composer">
-          <textarea
-            ref={box}
-            aria-label="应用需求"
-            rows={2}
-            maxLength={4000}
-            value={input}
-            disabled={busy}
-            onChange={(e) => {
-              clear()
-              change(e.target.value)
-            }}
-            placeholder={file ? '描述下一步想修改的内容…' : '描述你想生成的应用…'}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.nativeEvent.isComposing && !e.shiftKey) {
-                e.preventDefault()
-                if (input.trim()) send(input)
-              }
-            }}
-          />
-          <div className="actions">
-            <button className="model" disabled={busy} onClick={configure} aria-label="选择模型" title={model}>
-              {mode === 'local' ? <Laptop /> : <Bot />}
-              <span>{model}</span>
+        {brief && (
+          <div className="plan-bar">
+            <button className="model" aria-label="选择模型" onClick={configure}>
+              {model}
               <ChevronDown />
             </button>
-            <button
-              className="dual"
-              disabled={busy}
-              title="一次生成两种设计，可并排对比"
-              aria-pressed={dual}
-              onClick={toggle}
-            >
-              <Columns2 />
-              双方案
-            </button>
-            {busy ? (
-              <button className="send" aria-label="停止生成" onClick={cancel}>
-                <Square size={14} fill="currentColor" />
-              </button>
-            ) : (
-              <button
-                className="send"
-                aria-label="发送需求"
-                title="发送 (Enter)"
-                disabled={!input.trim()}
-                onClick={() => send(input)}
-              >
-                <ArrowUp />
+            <small>确认后才开始生成</small>
+          </div>
+        )}
+        {!brief && (
+          <>
+            {problem && (
+              <div role="alert" className="problem">
+                <CircleAlert />
+                <span>{problem}</span>
+                <button aria-label="关闭提示" onClick={clear}>
+                  <X />
+                </button>
+              </div>
+            )}
+            {file && !busy && project.active !== project.versions.length - 1 && (
+              <button className="restore-info" onClick={showHistory}>
+                <Check />
+                正在编辑 v{project.active + 1}，修改将另存为新版本
               </button>
             )}
-          </div>
-        </div>
+            {!theme &&
+              (file && !file.kind && mode === 'local' && !busy ? (
+                <div className="suggest">
+                  <button onClick={configure}>
+                    <Bot />
+                    连接模型继续编辑
+                  </button>
+                  <button onClick={showHistory}>查看版本</button>
+                </div>
+              ) : (
+                file &&
+                !busy && (
+                  <div className="suggest">
+                    {suggestions.map((s) => (
+                      <button
+                        key={s.name}
+                        onClick={() => {
+                          change(s.text)
+                          box.current?.focus()
+                        }}
+                      >
+                        {s.name}
+                      </button>
+                    ))}
+                  </div>
+                )
+              ))}
+            <div className="input-card">
+              <div className="model-row">
+                <button
+                  className="model"
+                  disabled={busy}
+                  onClick={configure}
+                  aria-label="选择模型"
+                  title={model}
+                >
+                  {mode === 'local' ? <Laptop /> : <Bot />}
+                  <span>{model}</span>
+                  <ChevronDown />
+                </button>
+                <small>
+                  {mode === 'codex' ? (dual ? '并行两版 · 使用本机额度' : '使用本机额度') : saved}
+                </small>
+              </div>
+              <div className="composer">
+                {target && (
+                  <div className="target-chip" title={target.selector}>
+                    <MousePointerSquareDashed />
+                    <span>
+                      {target.label} · {target.text || target.selector}
+                    </span>
+                    <button aria-label="移除元素" onClick={dismissTarget}>
+                      <X />
+                    </button>
+                  </div>
+                )}
+                <textarea
+                  ref={box}
+                  aria-label="应用需求"
+                  rows={2}
+                  maxLength={4000}
+                  value={input}
+                  disabled={busy}
+                  onChange={(e) => {
+                    clear()
+                    change(e.target.value)
+                  }}
+                  placeholder={
+                    target
+                      ? '描述对所选元素的修改…'
+                      : planning
+                        ? '描述想法，先确认计划再构建…'
+                        : file
+                          ? '让智能体团队实现你的想法…'
+                          : mode === 'local'
+                            ? '描述你的想法，或从下方的本地示例开始…'
+                            : '输入想法，描述希望用户能做的事…'
+                  }
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.nativeEvent.isComposing && !e.shiftKey) {
+                      e.preventDefault()
+                      submit()
+                    }
+                  }}
+                />
+                <div className="actions">
+                  <input
+                    hidden
+                    ref={attachment}
+                    type="file"
+                    accept=".txt,.md,.csv,.json"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0]
+                      e.target.value = ''
+                      if (f) void attach(f)
+                    }}
+                  />
+                  <Menu label="更多输入选项" trigger={<Plus />} side="up plus" disabled={busy}>
+                    <button onClick={() => attachment.current?.click()}>
+                      <Paperclip />
+                      导入文本附件
+                    </button>
+                    <button onClick={toggle}>
+                      <Columns2 />
+                      双方案{dual && <Check />}
+                    </button>
+                    <button onClick={configure}>
+                      <SlidersHorizontal />
+                      模型与连接
+                    </button>
+                  </Menu>
+                  <Menu
+                    label="选择构建模式"
+                    disabled={busy}
+                    side="up modes"
+                    trigger={
+                      <>
+                        {planning ? '计划' : '构建'}
+                        <ChevronDown />
+                      </>
+                    }
+                  >
+                    <button aria-label="构建" onClick={() => setPlanning(false)}>
+                      <Hammer />
+                      <span>
+                        构建<small>直接生成或修改作品</small>
+                      </span>
+                      {!planning && <Check />}
+                    </button>
+                    <button aria-label="计划" onClick={() => setPlanning(true)}>
+                      <ClipboardList />
+                      <span>
+                        计划<small>先澄清需求，确认后再构建</small>
+                      </span>
+                      {planning && <Check />}
+                    </button>
+                  </Menu>
+                  <button
+                    className="dual"
+                    disabled={busy}
+                    title="一次生成两种设计，可并排对比"
+                    aria-pressed={dual}
+                    onClick={toggle}
+                  >
+                    <Columns2 />
+                    双方案
+                  </button>
+                  {busy ? (
+                    <button className="send" aria-label="停止生成" onClick={cancel}>
+                      <Square size={14} fill="currentColor" />
+                    </button>
+                  ) : (
+                    <button
+                      className="send"
+                      aria-label="发送需求"
+                      title="发送 (Enter)"
+                      disabled={!input.trim()}
+                      onClick={submit}
+                    >
+                      <ArrowUp />
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          </>
+        )}
       </div>
+      {landing && (
+        <div className="examples">
+          {kinds.map((k) => (
+            <button key={k} onClick={() => fill(ideas[k])}>
+              {labels[k]}
+            </button>
+          ))}
+        </div>
+      )}
     </aside>
   )
 }

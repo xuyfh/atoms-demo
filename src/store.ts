@@ -25,6 +25,7 @@ export const loadProjects = () => db<Project[]>('readonly', (s) => s.getAll())
 export const saveProject = (p: Project) => db('readwrite', (s) => s.put(p))
 export async function removeProject(p: Project) {
   await db('readwrite', (s) => s.delete(p.id))
+  localStorage.removeItem('forma:notes:' + p.id)
   for (const v of p.versions) for (const file of v.files) localStorage.removeItem(dataKey(file.id))
 }
 const dataKey = (id: string) => 'forma:sandbox:' + id

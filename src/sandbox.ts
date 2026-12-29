@@ -1,11 +1,12 @@
 import { startStep, type Report } from './runs'
 import { appState } from './store'
 import { uid, type AppFile } from './model'
+import { designBridge } from './design'
 
 export const permissions = 'allow-scripts allow-forms'
 const policy =
   "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; connect-src 'none'"
-export function isolated(html: string, id: string | undefined, channel: string) {
+export function isolated(html: string, id: string | undefined, channel: string, editable = false) {
   let initial = '{}'
   try {
     if (id) initial = JSON.stringify(appState(id)).replaceAll('<', '\\u003c')
@@ -16,6 +17,7 @@ export function isolated(html: string, id: string | undefined, channel: string) 
 <script>(() => {
   const channel=${JSON.stringify(channel)};
   const send=(type,data)=>parent.postMessage({channel,type,data},'*');
+  ${editable && id !== undefined ? designBridge : ''}
   if(${id === undefined}){
     const report=()=>{
       const elements=document.querySelectorAll('button,input:not([type=hidden]),select,textarea,canvas,[role=button],[contenteditable=true]');

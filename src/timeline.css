@@ -261,3 +261,21 @@
     transition: none;
   }
 }
+.timeline-source {
+  font-size: 11px;
+  color: #78797e;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@container (max-width:380px) {
+  .timeline-agent {
+    gap: 6px;
+  }
+  .timeline-agent > span {
+    padding-left: 6px;
+  }
+  .timeline-agent small {
+    font-size: 10px;
+  }
+}

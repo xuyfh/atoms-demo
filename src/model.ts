@@ -1,4 +1,4 @@
-export const kinds = ['travel', 'board', 'focus', 'budget', 'tracker'] as const
+export const kinds = ['travel', 'board', 'focus', 'budget', 'tracker', 'draw'] as const
 export type Kind = (typeof kinds)[number]
 export type Variant = 'A' | 'B'
 export type Mode = 'local' | 'cloud' | 'direct' | 'codex'
@@ -32,6 +32,7 @@ export interface Run {
   status: Step['status']
 }
 export interface Attempt {
+  originalRequest?: string
   id: string
   prompt: string
   runs: Run[]
@@ -57,6 +58,7 @@ export interface AppFile {
   opts: Options
 }
 export interface Revision {
+  originalRequest?: string
   runs?: Run[]
   recorded?: boolean
   id: string
@@ -86,6 +88,7 @@ export function blank(): Project {
 }
 
 export const ideas: Record<Kind, string> = {
+  draw: '做一个节日礼物抽奖转盘，支持每日签到和查看礼物记录。',
   travel: '设计一个富士山三日游行程助手，带插画封面，能按天查看、添加行程和打卡。',
   board: '做一个项目任务看板，支持设置优先级、筛选和移动任务。',
   focus: '创建一个 25 分钟番茄钟，搭配今天的待办清单。',
@@ -93,6 +96,7 @@ export const ideas: Record<Kind, string> = {
   tracker: '生成一个习惯打卡应用，记录每日阅读、运动和喝水。',
 }
 export const labels: Record<Kind, string> = {
+  draw: '节日抽奖',
   travel: '旅行手帐',
   board: '任务看板',
   focus: '专注计时',

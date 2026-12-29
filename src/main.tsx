@@ -7,7 +7,9 @@ import {
   Settings2,
   MessageSquareText,
   AppWindow,
-  HardDrive,
+  ChevronsLeft,
+  Plus,
+  ListChecks,
   Coffee,
   Share2,
 } from 'lucide-react'
@@ -21,10 +23,15 @@ import { Settings, HistoryList, Projects, Dialog } from './Dialogs'
 import { coffeeExample, withRecording } from './examples/coffee'
 import './style.css'
 import { PublishDialog } from './PublishDialog'
+import type { DesignTarget, DesignMode } from './design'
+import './studio.css'
 
-type Modal = 'projects' | 'settings' | 'history' | 'export' | 'publish' | null
+type Modal = 'projects' | 'settings' | 'history' | 'export' | 'publish' | 'share' | null
 const lastKey = 'forma:open'
 const modeKey = 'forma:preferred-mode'
+function draftProject(projects: Project[]) {
+  return projects.find((p) => !p.versions.length && !p.lastAttempt && p.name === '未命名项目') ?? blank()
+}
 
 function restoreMode(models: string[]): Service['mode'] {
   // This is only called when the local server has explicitly enabled Codex.
@@ -62,12 +69,18 @@ function App() {
   const file = project && current(project)
   const [modal, setModal] = useState<Modal>(null)
   const [view, setView] = useState<View>('preview')
+  const [design, setDesign] = useState<DesignMode>(null)
+  const [temp, preview] = useState<string | null>(null)
+  const [target, setTarget] = useState<DesignTarget>()
+  const [tasks, setTasks] = useState<'closed' | 'pill' | 'open'>('pill')
+  const [collapsed, collapse] = useState(false)
   const [full, expand] = useState(false)
   const [pane, setPane] = useState<'chat' | 'work'>('work')
   const [{ models, codex }, setCapabilities] = useState(offline)
   const [selection, setService] = useState<Service | null>(null)
   const service = selection ?? defaults
   const [input, change] = useState('')
+  const [brief, setBrief] = useState('')
   const [dual, setDual] = useState(false)
   const [attempt, setAttempt] = useState<Attempt>()
   const busy = !!attempt
@@ -94,7 +107,9 @@ function App() {
       })
   }
   useEffect(() => {
-    const useExample = new URLSearchParams(location.search).get('example') === 'codex'
+    const params = new URLSearchParams(location.search)
+    const useExample = params.get('example') === 'codex'
+    const startHome = params.has('home')
     config().then((capabilities) => {
       setCapabilities(capabilities)
       if (capabilities.codex) {
@@ -117,14 +132,14 @@ function App() {
           return p
         })
         all.sort((a, b) => b.updated - a.updated)
-        if (useExample) {
+        if (useExample || startHome) {
           history.replaceState(null, '', location.pathname)
           if (!all.length) {
             const trip = seed()
             all.push(trip)
             saveProject(trip).catch(() => warn('示例仅在当前页面可用。'))
           }
-          const p = coffeeExample(all)
+          const p = useExample ? coffeeExample(all) : draftProject(all)
           setPane('chat')
           setProjects([p, ...all.filter((item) => item.id !== p.id)])
           persist(p)
@@ -142,12 +157,16 @@ function App() {
         }
       })
       .catch(() => {
-        setProjects([useExample ? coffeeExample() : seed()])
+        setProjects([useExample ? coffeeExample() : startHome ? blank() : seed()])
         status('no')
         warn('存储不可用，项目只能在当前页面使用。')
       })
     const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') expand(false)
+      if (e.key === 'Escape' && !document.querySelector('dialog[open]')) {
+        setDesign(null)
+        preview(null)
+        expand(false)
+      }
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
@@ -167,7 +186,29 @@ function App() {
   function close() {
     setModal(null)
   }
+  function switchDesign(next: DesignMode) {
+    preview(null)
+    setDesign(next)
+    if (next === 'theme') {
+      collapse(false)
+      expand(false)
+      setPane('chat')
+    } else if (next || design === 'theme') setPane('work')
+  }
+  function select(t: DesignTarget) {
+    setTarget(t)
+    switchDesign(null)
+    collapse(false)
+    expand(false)
+    setPane('chat')
+    requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus())
+  }
   function reset() {
+    setBrief('')
+    setTasks('pill')
+    switchDesign(null)
+    setTarget(undefined)
+    collapse(false)
     setView('preview')
     issue('')
     change('')
@@ -181,6 +222,7 @@ function App() {
   }
   function create() {
     if (!file && !project.lastAttempt) {
+      setBrief('')
       close()
       setPane('chat')
       issue('')
@@ -188,7 +230,7 @@ function App() {
       requestAnimationFrame(() => document.querySelector('textarea')?.focus())
       return
     }
-    open(blank())
+    open(draftProject(projects))
   }
   function rename(p: Project, name: string) {
     const next = { ...p, name }
@@ -214,19 +256,88 @@ function App() {
     if (compare && project.versions[i].files.length > 1) setView('compare')
     else if (i !== project.active) warn('已切换至 v' + (i + 1))
   }
+  function clone(index: number) {
+    const src = project.versions[index]
+    const base = src.files[src.chosen]
+    const copy = { ...base, id: uid(), published: undefined }
+    try {
+      inheritState(base.id, copy.id)
+    } catch {
+      warn('未能复制应用数据，原项目仍可用。')
+    }
+    open({
+      ...blank(),
+      name: project.name + ' 副本',
+      active: 0,
+      versions: [
+        {
+          id: uid(),
+          time: Date.now(),
+          files: [copy],
+          chosen: 0,
+          prompt: '克隆「' + project.name + '」版本 ' + (index + 1),
+          summary: '已复制所选版本，可以独立编辑和发布。',
+        },
+      ],
+    })
+  }
+  function edit(html: string, summary: string) {
+    if (!file || controller.current || html === file.html) return
+    setBrief('')
+    const documentCopy = document.createElement('template')
+    documentCopy.innerHTML = html
+    const title = documentCopy.content.querySelector('title')?.textContent?.trim().slice(0, 60) || file.title
+    // A template regeneration would overwrite manual changes. Preserve the edited document as the next model input.
+    const next: AppFile = {
+      id: uid(),
+      html,
+      title,
+      opts: { variant: file.opts.variant, title },
+      model: view === 'code' ? '代码编辑' : '可视化编辑',
+    }
+    try {
+      inheritState(file.id, next.id)
+    } catch {
+      warn('已有数据保留在原版本，未能复制到新版本。')
+    }
+    update({
+      ...project,
+      lastAttempt: undefined,
+      active: project.versions.length,
+      versions: [
+        ...project.versions,
+        {
+          prompt: summary,
+          summary: '已保存为版本 ' + (project.versions.length + 1) + '，可以在版本历史中切回原版。',
+          time: Date.now(),
+          id: uid(),
+          parent: file.id,
+          files: [next],
+          chosen: 0,
+        },
+      ],
+    })
+    switchDesign(null)
+    setTarget(undefined)
+    setView('preview')
+    setPane('work')
+  }
   function accept(i: number) {
+    setTarget(undefined)
     update({ ...project, versions: project.versions.map((v) => (v === rev ? { ...v, chosen: i } : v)) })
     setView('preview')
     warn('正在使用方案 ' + rev.files[i].opts.variant)
   }
-  async function send(text: string) {
+  async function send(text: string, originalRequest?: string) {
     const prompt = text.trim()
     if (!prompt || controller.current) return
-    if (file && !file.kind && service.mode === 'local') {
-      issue('要修改模型生成的作品，请切换到大模型。也可以新建项目，使用五类本地模板。')
+    if (file && (!file.kind || target) && service.mode === 'local') {
+      issue('按元素或源码继续修改需要连接模型。也可以直接使用预览中的「修改文本」和「主题」。')
       setPane('chat')
       return
     }
+    switchDesign(null)
+    setTarget(undefined)
     const ctrl = new AbortController()
     controller.current = ctrl
     issue('')
@@ -245,9 +356,9 @@ function App() {
     // Each request owns its records. Only publish immutable snapshots to React.
     function publish(i: number, run: Run) {
       runs[i] = run
-      setAttempt({ prompt, id, runs: runs.slice() })
+      setAttempt({ prompt, originalRequest, id, runs: runs.slice() })
     }
-    setAttempt({ prompt, id, runs: runs.slice() })
+    setAttempt({ prompt, originalRequest, id, runs: runs.slice() })
     change('')
     try {
       const results = await Promise.allSettled(
@@ -281,6 +392,7 @@ function App() {
           }
       const next = {
         prompt,
+        originalRequest,
         id,
         runs,
         files,
@@ -300,7 +412,7 @@ function App() {
       setPane('work')
     } catch (err) {
       change(prompt)
-      update({ ...project, lastAttempt: { id, prompt, runs } })
+      update({ ...project, lastAttempt: { id, prompt, originalRequest, runs } })
       if (!ctrl.signal.aborted) issue(errorText(err))
       setPane('chat')
     } finally {
@@ -323,124 +435,223 @@ function App() {
     close()
   }
   const model = { local: '本地引擎', codex: 'Codex CLI', cloud: models[0], direct: service.a }[service.mode]
+  const home = !file && !attempt && !project.lastAttempt
+  const saves = { yes: '已保存至本机', no: '未能保存', busy: '保存中' }
+  const historyList = () => setModal('history')
+  const publish = () => setModal('publish')
+  const leftHidden = collapsed && !!file
   return (
-    <main className={'app show-' + pane}>
+    <main className={'app show-' + pane + (leftHidden ? ' collapsed' : '') + (home ? ' home' : '')}>
       <header>
-        <div className="brand">
-          <img src="./mark.svg" alt="" />
-          Forma
-        </div>
-        <span className="sep" />
-        <button
-          className="project-toggle"
-          aria-label="我的项目"
-          onClick={() => setModal('projects')}
-          disabled={busy}
-        >
-          <span>{project.name}</span>
-          <ChevronDown />
-        </button>
-        {!project.example && (
-          <button
-            aria-label="Codex 实例"
-            className="sample"
-            disabled={busy}
-            title="查看 Codex 三个版本与真实执行记录"
-            onClick={() => {
-              open(coffeeExample(projects))
-              setPane('chat')
-            }}
-          >
-            <Coffee />
-            <span>Codex 实例</span>
+        <div className="project-tools">
+          <button className="brand" aria-label="返回首页" title="返回首页" onClick={create} disabled={busy}>
+            <img src="./mark.svg" alt="" />
+            {home && 'Forma'}
           </button>
-        )}
-        <div className={'saved ' + saved} title="保存在当前浏览器">
-          <HardDrive />
-          {saved === 'yes' ? '已保存至本机' : saved === 'no' ? '未能保存' : '保存中'}
+          <button
+            className="project-toggle"
+            aria-label="我的项目"
+            title="我的项目"
+            onClick={() => setModal('projects')}
+            disabled={busy}
+          >
+            <span>{home ? '我的项目' : project.name}</span>
+            <ChevronDown />
+          </button>
+          {file && (
+            <button
+              className="icon tasks-toggle"
+              title="构建任务"
+              aria-label="构建任务"
+              aria-expanded={tasks === 'open'}
+              onClick={() => setTasks(tasks === 'open' ? 'pill' : 'open')}
+            >
+              <ListChecks />
+            </button>
+          )}
+          <button
+            className="icon create-project"
+            aria-label="新建项目"
+            title="新建项目"
+            onClick={create}
+            disabled={busy}
+          >
+            <Plus />
+          </button>
+          {!project.example && (
+            <button
+              aria-label="Codex 实例"
+              className="sample"
+              disabled={busy}
+              title="查看 Codex 三个版本与真实执行记录"
+              onClick={() => {
+                open(coffeeExample(projects))
+                setPane('chat')
+              }}
+            >
+              <Coffee />
+              <span>Codex 实例</span>
+            </button>
+          )}
+          {file && (
+            <button
+              className="icon history"
+              aria-label="版本历史"
+              title="版本历史"
+              disabled={busy}
+              onClick={historyList}
+            >
+              <History />
+            </button>
+          )}
+          {file && (
+            <button
+              className="icon collapse-chat"
+              aria-label="收起对话"
+              title="收起对话"
+              onClick={() => collapse(true)}
+            >
+              <ChevronsLeft />
+            </button>
+          )}
         </div>
-        <button
-          className="icon"
-          aria-label="版本历史"
-          title="版本历史"
-          disabled={busy || !file}
-          onClick={() => setModal('history')}
-        >
-          <History />
-        </button>
-        <button
-          className="icon"
-          aria-label="模型设置"
-          title="模型设置"
-          disabled={busy}
-          onClick={() => setModal('settings')}
-        >
-          <Settings2 />
-        </button>
-        <button
-          className="export icon"
-          title="导出 HTML"
-          aria-label="导出 HTML"
-          onClick={() => setModal('export')}
-          disabled={!file}
-        >
-          <Download />
-        </button>
-        <button
-          className="share-button"
-          aria-label="分享"
-          title="分享当前作品"
-          disabled={busy || !file}
-          onClick={() => setModal('publish')}
-        >
-          <Share2 />
-          <span>分享</span>
-        </button>
-        <button
-          className="publish-button"
-          aria-label="发布"
-          disabled={busy || !file}
-          aria-haspopup="dialog"
-          aria-expanded={modal === 'publish'}
-          onClick={() => setModal('publish')}
-        >
-          {file?.published ? '已发布' : '发布'}
-        </button>
+        <div className="top-actions">
+          <button
+            className="icon settings"
+            aria-label="模型设置"
+            title="模型设置"
+            disabled={busy}
+            onClick={() => setModal('settings')}
+          >
+            <Settings2 />
+          </button>
+          {file && (
+            <>
+              <button
+                className="export icon"
+                title="导出 HTML"
+                aria-label="导出 HTML"
+                onClick={() => setModal('export')}
+              >
+                <Download />
+              </button>
+              <button
+                className="share-button"
+                aria-label="分享"
+                title="分享当前作品"
+                disabled={busy}
+                onClick={() => setModal(file.published ? 'publish' : 'share')}
+              >
+                <Share2 />
+                <span>分享</span>
+              </button>
+              <button
+                className="publish-button"
+                aria-label="发布"
+                disabled={busy}
+                aria-haspopup="dialog"
+                aria-expanded={modal === 'publish'}
+                onClick={publish}
+              >
+                {file.published ? '已发布' : '发布'}
+              </button>
+            </>
+          )}
+        </div>
       </header>
-      <div className="mobile-switch">
-        <button aria-pressed={pane === 'chat'} onClick={() => setPane('chat')}>
-          <MessageSquareText />
-          对话
-        </button>
-        <button aria-pressed={pane === 'work'} onClick={() => setPane('work')}>
-          <AppWindow />
-          {file ? '作品' : '示例'}
-        </button>
-      </div>
+      {file && (
+        <div className="mobile-switch">
+          <button aria-pressed={pane === 'chat'} onClick={() => setPane('chat')}>
+            <MessageSquareText />
+            对话
+          </button>
+          <button aria-pressed={pane === 'work'} onClick={() => setPane('work')}>
+            <AppWindow />
+            作品
+          </button>
+        </div>
+      )}
       <div className="split">
         <Chat
-          {...{ project, create, input, change, model, attempt, dual, send, problem }}
+          key={'chat-' + project.id}
+          projects={() => setModal('projects')}
+          sample={() => {
+            open(coffeeExample(projects))
+            setPane('chat')
+          }}
+          brief={brief}
+          setBrief={setBrief}
+          {...{
+            project,
+            input,
+            change,
+            model,
+            attempt,
+            dual,
+            send,
+            problem,
+            clone,
+            tasks,
+            setTasks,
+            design,
+            preview,
+            edit,
+            target,
+            warn,
+            home,
+          }}
+          saved={saves[saved]}
+          dismissTarget={() => setTarget(undefined)}
+          closeThemes={() => switchDesign(null)}
+          recent={projects.filter((p) => p.id !== project.id && p.versions.length > 0).slice(0, 6)}
+          selectProject={open}
           mode={service.mode}
           clear={() => issue('')}
           open={(i) => choose(i, true)}
           configure={() => setModal('settings')}
           toggle={() => setDual((v) => !v)}
           cancel={() => controller.current?.abort()}
-          showHistory={() => setModal('history')}
+          showHistory={historyList}
+          publish={publish}
         />
-        <Workspace
-          {...{ rev, view, setView, warn }}
-          busy={busy}
-          fullscreen={full}
-          expand={() => expand(!full)}
-          choose={accept}
-          example={(s) => {
-            change(s)
-            setPane('chat')
-            document.querySelector('textarea')?.focus()
-          }}
-        />
+        {file && (
+          <Workspace
+            key={'workspace-' + project.id}
+            {...{ project, view, warn, busy, design, switchDesign, select, edit, temp, collapsed }}
+            setView={(next) => {
+              switchDesign(null)
+              setView(next)
+            }}
+            restore={() => collapse(false)}
+            fullscreen={full}
+            expand={() => {
+              if (design === 'theme') switchDesign(null)
+              expand(!full)
+            }}
+            choose={accept}
+            showHistory={historyList}
+            share={publish}
+          />
+        )}
       </div>
+      {modal === 'share' && file && (
+        <Dialog className="publication sharing" title="分享作品" onClose={close}>
+          <p>将「{file.title}」的当前版本发给其他人。</p>
+          <button onClick={publish}>
+            <Share2 />
+            <span>
+              通过链接分享<small>发布后，持链接的人可以打开和使用作品。</small>
+            </span>
+          </button>
+          <button onClick={() => setModal('export')}>
+            <Download />
+            <span>
+              导出 HTML 文件<small>保存为独立网页，可离线打开或自行发送。</small>
+            </span>
+          </button>
+          <small>两种方式都不包含项目对话和预览中填写的数据。</small>
+        </Dialog>
+      )}
       {modal === 'projects' && (
         <Projects {...{ projects, rename, remove, create, close }} selected={project.id} select={open} />
       )}

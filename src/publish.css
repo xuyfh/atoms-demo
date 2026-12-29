@@ -223,9 +223,6 @@ dialog.publication {
   color: #585969;
 }
 @media (max-width: 970px) {
-  .app header .saved {
-    display: none;
-  }
   .app header .project-toggle {
     margin-right: auto;
   }
@@ -260,9 +257,6 @@ dialog.publication {
   .app .brand {
     font-size: 0;
     gap: 0;
-  }
-  .app .sep {
-    display: none;
   }
   .app header {
     gap: 2px;

@@ -134,13 +134,10 @@ p {
 }
 header,
 .brand,
-.saved,
 .row,
 .tools,
-.devices,
 .toolbar,
 .tabs,
-.chat-head,
 .byline,
 .suggest,
 .actions,
@@ -154,34 +151,15 @@ header,
   align-items: center;
 }
 header {
-  height: 62px;
-  padding: 0 21px 0 23px;
-  gap: 8px;
-  border-bottom: 1px solid var(--line);
   flex: none;
 }
 .brand {
-  font-size: 22px;
   font-weight: 700;
-  letter-spacing: -0.85px;
   gap: 7px;
   line-height: 1;
 }
-.brand img {
-  width: 30px;
-}
-.sep {
-  width: 1px;
-  background: #dedee6;
-  height: 19px;
-  margin: 0 5px 0 12px;
-}
 .project-toggle {
-  font-size: 14px;
-  padding: 6px 9px;
-  max-width: min(34vw, 420px);
   min-width: 0;
-  gap: 10px;
   border-radius: 7px;
 }
 .project-toggle span,
@@ -200,29 +178,11 @@ header {
   color: #858593;
   width: 15px;
 }
-.saved {
-  font-size: 12px;
-  color: #858691;
-  margin-left: auto;
-  gap: 6px;
-  padding-right: 14px;
-}
-.saved svg {
-  width: 15px;
-}
-.saved.no {
-  color: #be5225;
-}
-header .icon svg {
-  width: 18px;
-  height: 18px;
-}
 .mobile-switch {
   display: none;
 }
 .split {
   display: grid;
-  grid-template-columns: clamp(344px, 29vw, 448px) minmax(0, 1fr);
   flex: 1;
   min-height: 0;
 }
@@ -234,41 +194,12 @@ header .icon svg {
   min-height: 0;
 }
 .chat {
-  border-right: 1px solid var(--line);
   position: relative;
-}
-.chat-head {
-  height: 61px;
-  padding: 0 18px 0 25px;
-  gap: 9px;
-  flex: none;
-  font-weight: 600;
-}
-.chat-head > svg {
-  width: 18px;
-  height: 18px;
-}
-.new-project {
-  margin-left: auto;
-  gap: 4px;
-  color: #676777;
-  padding: 5px 8px;
-  border-radius: 7px;
-  font-size: 12px;
-}
-.new-project:hover {
-  background: var(--soft);
-  color: var(--violet);
-}
-.new-project svg {
-  width: 15px;
-  height: 15px;
 }
 .messages {
   flex: 1;
   overflow: auto;
   scrollbar-width: thin;
-  padding: 10px 24px 24px;
 }
 article + article {
   margin-top: 32px;
@@ -358,7 +289,6 @@ article + article {
   }
 }
 .compose {
-  padding: 12px 18px 19px;
   flex: none;
 }
 .suggest {
@@ -492,58 +422,20 @@ textarea::placeholder {
   display: flex !important;
 }
 .toolbar {
-  height: 60px;
-  justify-content: space-between;
   flex: none;
-  padding: 0 18px;
   position: relative;
-}
-.tabs {
-  background: #eaeaef;
-  gap: 1px;
-  border-radius: 10px;
-  padding: 3px;
-}
-.tabs button {
-  font-size: 12px;
-  color: #656675;
-  gap: 6px;
-  padding: 4px 12px;
-  border-radius: 7px;
-  height: 28px;
-}
-.tabs button[aria-pressed='true'],
-.devices button[aria-pressed='true'] {
-  color: #24242e;
-  background: #fff;
-  box-shadow: 0 1px 4px #13142816;
 }
 .tabs button:hover,
 .toolbar .icon:hover {
   color: #17171d;
 }
-.tabs svg {
-  width: 15px;
-  height: 15px;
-}
-.devices {
-  gap: 4px;
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
-}
-.tools {
-  gap: 6px;
-}
-.tools .icon:hover,
-.devices .icon:hover {
+.tools .icon:hover {
   background: #e8e8ef;
 }
 .stage {
   flex: 1;
   min-height: 0;
   display: flex;
-  padding: 0 18px 18px;
   gap: 12px;
   justify-content: center;
 }
@@ -555,11 +447,7 @@ textarea::placeholder {
   position: relative;
   overflow: hidden;
   background: #fff;
-  border-radius: 14px;
   border: 1px solid #dedfe7;
-  box-shadow:
-    0 2px 7px #24233806,
-    0 1px 3px #24233805;
   isolation: isolate;
 }
 .sheet.phone {
@@ -584,10 +472,6 @@ iframe {
   color: #a42d14;
   border-radius: 6px;
   font-size: 12px;
-}
-.winner {
-  border-color: #9a88fc;
-  box-shadow: 0 0 0 2px #c8baff50;
 }
 .compare-top {
   padding: 10px 12px;
@@ -657,77 +541,6 @@ pre code {
   white-space: pre-wrap;
   padding-right: 20px;
   color: #403370;
-}
-.empty {
-  display: grid;
-  place-items: center;
-  padding: 24px;
-  overflow: auto;
-  background-color: #f7f7fb;
-  background-image: radial-gradient(#dddde6 0.8px, transparent 1px);
-  background-size: 18px 18px;
-}
-.gallery {
-  text-align: center;
-  width: min(100%, 500px);
-}
-.gallery > img {
-  width: 49px;
-  margin-bottom: 10px;
-}
-.gallery h1 {
-  letter-spacing: -1px;
-  font-size: clamp(23px, 2.3vw, 33px);
-}
-.gallery p {
-  color: var(--muted);
-  margin: 6px 0 25px;
-}
-.starter-grid {
-  display: flex;
-  gap: 10px;
-  justify-content: center;
-  flex-wrap: wrap;
-}
-.starter-grid button {
-  background: white;
-  padding: 12px 15px 12px 12px;
-  border-radius: 12px;
-  box-shadow: 0 2px 5px #21213206;
-  border: 1px solid var(--line);
-  gap: 9px;
-}
-.starter-grid button:hover {
-  border-color: #b7a8ff;
-}
-.starter-grid button > svg {
-  color: #9f9eaa;
-  width: 15px;
-}
-.starter-grid i {
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
-  background: #eeeaff;
-  color: #6946d5;
-}
-i.travel {
-  background: #e0f5ec;
-  color: #286f58;
-}
-i.focus {
-  background: #ffe8de;
-  color: #db5f35;
-}
-i.budget {
-  background: #e4edff;
-  color: #3865d2;
-}
-i.tracker {
-  background: #fff4d2;
-  color: #92651c;
 }
 dialog {
   color: inherit;
@@ -875,30 +688,6 @@ dialog select {
   box-shadow: 0 3px 12px #21203320;
 }
 @media (max-width: 1100px) {
-  .split {
-    grid-template-columns: 330px minmax(0, 1fr);
-  }
-  .messages {
-    padding-inline: 18px;
-  }
-  .compose {
-    padding-inline: 13px;
-  }
-  .stage {
-    padding: 0 12px 12px;
-  }
-  .toolbar {
-    padding: 0 12px;
-  }
-  .tabs button {
-    padding-inline: 9px;
-  }
-  .devices {
-    position: static;
-    transform: none;
-    margin-left: auto;
-    margin-right: 12px;
-  }
   .comparing {
     overflow: auto;
     justify-content: start;
@@ -910,34 +699,12 @@ dialog select {
   }
 }
 @media (max-width: 790px) {
-  header {
-    height: 54px;
-    padding: 0 12px;
-    gap: 4px;
-  }
   .brand {
-    font-size: 19px;
     gap: 4px;
-  }
-  .brand img {
-    width: 24px;
-  }
-  .sep {
-    margin: 0 3px 0 6px;
   }
   .project-toggle {
-    padding: 4px;
-    gap: 4px;
-    max-width: none;
     flex: 1;
     justify-content: start;
-    font-size: 13px;
-  }
-  .project-toggle span {
-    max-width: 45vw;
-  }
-  .saved {
-    display: none;
   }
   .export {
     padding: 0;
@@ -972,42 +739,12 @@ dialog select {
   .show-work .chat {
     display: none;
   }
-  .chat-head {
-    height: 44px;
-    padding: 0 14px 0 18px;
-  }
-  .messages {
-    padding-top: 6px;
-  }
-  .compose {
-    padding-bottom: max(env(safe-area-inset-bottom), 12px);
-  }
-  .toolbar {
-    height: 49px;
-    padding: 0 8px;
-  }
-  .stage {
-    padding: 0 7px 7px;
-  }
-  .sheet {
-    border-radius: 10px;
-  }
-  .tabs button {
-    padding-inline: 9px;
-    gap: 4px;
-  }
   .comparing .sheet {
     min-width: max(285px, min(90%, 365px));
   }
   .comparing {
     gap: 8px;
     padding-top: 2px;
-  }
-  .gallery {
-    margin: auto;
-  }
-  .empty {
-    padding: 16px;
   }
   textarea {
     font-size: 16px;
@@ -1016,44 +753,19 @@ dialog select {
   .composer {
     padding-top: 10px;
   }
-  .starter-grid button {
-    padding: 10px;
-    gap: 6px;
-  }
 }
 @media (max-width: 580px) {
-  .devices {
-    display: none;
-  }
-  .tools {
-    gap: 0;
-  }
   .toast {
     white-space: normal;
   }
-  .gallery p {
-    font-size: 13px;
-  }
 }
 @media (max-width: 365px) {
-  .brand {
-    font-size: 0;
-  }
   .suggest button {
     padding: 5px 6px;
     gap: 3px;
   }
-  .compose {
-    padding-inline: 10px;
-  }
 }
 @media (max-height: 590px) {
-  .chat-head {
-    height: 39px;
-  }
-  .compose {
-    padding-block: 6px;
-  }
   .suggest {
     display: none;
   }
@@ -1088,37 +800,10 @@ dialog select {
   accent-color: var(--violet);
 }
 
-.usage {
-  margin: 0 4px 8px;
-  color: #666777;
-  font-size: 12px;
-}
-
 .sample {
   font-size: 12px;
   font-weight: 500;
   gap: 6px;
-  color: #5f43ce;
-  background: #f2efff;
-  border-radius: 7px;
-  padding: 5px 9px;
-  margin-left: 4px;
-}
-.sample:hover {
-  background: #ebe5ff;
-}
-.sample svg {
-  width: 15px;
-  height: 15px;
-}
-@media (max-width: 700px) {
-  .sample span {
-    display: none;
-  }
-  .sample {
-    padding: 7px;
-    margin: 0;
-  }
 }
 
 .bubble summary {

@@ -167,6 +167,7 @@ export function Timeline({ runs, model, live, selected, initiallyOpen, onResize,
 
   if (!run) return null
   const agent = run.model ?? model
+  const isCodex = agent === 'Codex CLI' || agent === 'Codex CLI · 回放'
   const Status = states[run.status].icon
   const count = run.steps.filter(
     (step) => step.kind !== 'message' && (step.status === 'done' || step.status === 'failed'),
@@ -175,8 +176,9 @@ export function Timeline({ runs, model, live, selected, initiallyOpen, onResize,
     <div className="timeline" ref={root} data-playing={playing} data-recorded={recorded}>
       <div className="timeline-agent">
         <img src="./engineer.svg" alt="" />
-        <b title={agent}>{agent}</b>
+        <b title={agent}>{isCodex ? 'Alex' : agent}</b>
         <span>工程师</span>
+        {isCodex && <small className="timeline-source">{agent}</small>}
         {recorded && source.ended && (
           <button
             className="timeline-replay"
