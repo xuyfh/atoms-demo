@@ -25,14 +25,16 @@ import {
   labels,
 } from './model'
 import { finish, newRun, updateStep } from './runs'
+import { cloneLayers } from './layers'
 import { config, defaults, generate, offline, seed, type Service } from './engine'
 import { loadProjects, saveProject, removeProject, inheritState } from './store'
 import { BuildWorkspace } from './BuildWorkspace'
+import type { Playback } from './Timeline'
 import { Workspace, type View } from './Workspace'
 import { Chat } from './Chat'
 import { Settings, HistoryList, Projects, Dialog } from './Dialogs'
 import { teamExample } from './examples/team'
-import { gameExample } from './examples/game'
+import { gameExample, reviewExample } from './examples/game'
 import type { Actor } from './team'
 import { coffeeExample, withRecording } from './examples/coffee'
 import './style.css'
@@ -46,16 +48,17 @@ const games = {
     return winterExample(projects, recorded)
   },
   'christmas-ai': (projects: Project[]) => gameExample(projects, 'christmas-ai'),
-  layers: (projects: Project[]) => gameExample(projects, 'layers'),
+  layers: reviewExample,
 }
 
-function findExample(key: string | null, firstVersion: boolean) {
+function findExample(key: string | null, version: string | null) {
   switch (key) {
     case 'christmas':
-      return (projects: Project[]) => games.christmas(projects, firstVersion)
+      return (projects: Project[]) => games.christmas(projects, version === '1')
     case 'christmas-ai':
-    case 'layers':
       return games[key]
+    case 'layers':
+      return version === '2' ? games.layers : (projects: Project[]) => gameExample(projects, 'layers')
     case 'team':
       return teamExample
     case 'codex':
@@ -130,10 +133,11 @@ function App() {
   const [follow, setFollow] = useState(true)
   const [planRequest, requestPlan] = useState<{ variant: Variant }>()
   const [plannerRun, setPlannerRun] = useState<Run>()
-  const [playback, setPlayback] = useState<Run>()
-  const onPlayback = useCallback((run?: Run) => {
-    setPlayback(run)
-    if (!run) {
+  const [session, setPlayback] = useState<Playback>()
+  const playback = session?.run
+  const onPlayback = useCallback((next?: Playback) => {
+    setPlayback(next)
+    if (!next) {
       requestPlan(undefined)
       setFollow(true)
     }
@@ -173,7 +177,7 @@ function App() {
   useEffect(() => {
     const params = new URLSearchParams(location.search)
     const example = params.get('example')
-    const useExample = findExample(example, params.get('version') === '1')
+    const useExample = findExample(example, params.get('version'))
     const startHome = params.has('home')
     config().then((capabilities) => {
       setCapabilities(capabilities)
@@ -337,7 +341,7 @@ function App() {
   function clone(index: number) {
     const src = project.versions[index]
     const base = src.files[src.chosen]
-    const copy = { ...base, id: uid(), published: undefined }
+    const copy = { ...base, id: uid(), published: undefined, clonedLayers: cloneLayers(project, base) }
     try {
       inheritState(base.id, copy.id)
     } catch {
@@ -800,7 +804,7 @@ function App() {
           clear={() => issue('')}
           open={(i) => {
             choose(i, true)
-            if (project.example === 'christmas' && i === 0) setPane('chat')
+            if ((project.example === 'christmas' || project.example === 'layers') && i === 0) setPane('chat')
           }}
           configure={() => setModal('settings')}
           toggle={() => setDual((v) => !v)}
@@ -814,6 +818,8 @@ function App() {
             attempt={building}
             {...{ follow, setFollow, planRequest, warn }}
             previous={replay ? undefined : file}
+            pauseReplay={replay ? session?.pause : undefined}
+            project={project}
             drafts={replay ? (file && replayReady ? { [file.opts.variant]: file } : {}) : drafts}
           />
         ) : (

@@ -339,6 +339,25 @@ img.timeline-image[data-sheet='true'] {
 .artwork-dialog a:hover {
   background: #dce3ff;
 }
+@media (max-height: 520px) {
+  .artwork-dialog .dialog-inner {
+    padding: 8px 14px;
+  }
+  .artwork-dialog .dialog-title {
+    margin-bottom: 6px;
+  }
+  .artwork-view[data-sheet='true'] {
+    height: clamp(80px, 90dvh - 162px, 52dvh);
+  }
+  .artwork-cells,
+  .artwork-dialog footer {
+    margin-top: 8px;
+  }
+  .artwork-cells button {
+    width: 44px;
+    font-size: 12px;
+  }
+}
 .timeline-more {
   gap: 3px;
   background: white;

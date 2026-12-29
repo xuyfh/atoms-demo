@@ -13,9 +13,10 @@ import { collectImages, compactPage, materializePage } from '../server/page-art.
 const worker = fileURLToPath(new URL('../server/page-tools.mjs', import.meta.url))
 const brief = '创建一个计数器。\n默认显示 1。'
 
-async function fixture(t) {
+async function fixture(t, previous) {
   const dir = await mkdtemp(join(tmpdir(), 'forma-worker-'))
   await writeFile(join(dir, 'brief.txt'), brief)
+  if (previous) await writeFile(join(dir, 'index.html'), previous)
   const child = spawn(process.execPath, [worker, dir])
   const exit = once(child, 'exit')
   t.after(async () => {
@@ -130,6 +131,31 @@ test('the CLI edits the short source while the saved document contains only the 
   const written = await request('tools/call', { name: 'write_page', arguments: { html: textOnly } })
   assert.equal(written.structuredContent, undefined)
   assert.equal(await readFile(path, 'utf8'), textOnly)
+})
+
+test('solo stdio reuses a team page without returning WebP bytes or renumbering existing handles', async (t) => {
+  const background = 'data:image/webp;base64,' + 'QUJD'.repeat(20000)
+  const props = 'data:image/webp;base64,' + 'REVG'.repeat(14000)
+  const prizes = 'data:image/webp;base64,' + 'R0hJ'.repeat(12000)
+  const template = '<img src="{{image-1}}"><img src="{{image-2}}"><img src="{{image-3}}"><h1>礼盒</h1>'
+  const expand = (html) =>
+    html
+      .replaceAll('{{image-1}}', background)
+      .replaceAll('{{image-2}}', props)
+      .replaceAll('{{image-3}}', prizes)
+  const { dir, call } = await fixture(t, expand(template))
+  const source = await call('read_page')
+  assert.ok(!source.includes('base64'))
+  assert.equal(source, template)
+  assert.equal(await call('read_page', { start: template.indexOf('礼盒'), length: 2 }), '礼盒')
+  const reordered = '<img src="{{image-3}}"><img src="{{image-1}}"><h1>重选</h1>'
+  await call('edit_page', { edits: [{ find: template, replace: reordered }] })
+  assert.equal(await call('read_page'), reordered)
+  const restored = reordered + '<img src="{{image-2}}">'
+  await call('write_page', { html: restored })
+  await call('write_page', { html: '<img src="{{image-4}}">' }, true)
+  assert.equal(await call('read_page'), restored)
+  assert.ok((await readFile(join(dir, 'index.html'), 'utf8')) === expand(restored))
 })
 
 test('team image handles round-trip through edits, verification and the next isolated session', async (t) => {

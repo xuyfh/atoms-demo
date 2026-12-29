@@ -29,14 +29,20 @@ export function isolated(html: string, id: string | undefined, channel: string, 
     window.addEventListener('load',()=>setTimeout(report,80),{once:true});
   }
   const data=new Map(Object.entries(JSON.parse(${JSON.stringify(initial)})));
-  const sync=()=>send('state',Object.fromEntries(data));
+  window.addEventListener('message',e=>{
+    if(e.source!==parent||e.data?.channel!==channel||e.data?.type!=='storage-update')return;
+    const change=e.data.data;
+    if(!change.length)data.clear();
+    else if(change.length===1)data.delete(change[0]);
+    else data.set(change[0],change[1])
+  });
   const storage={
     get length(){return data.size},
     key:i=>Array.from(data.keys())[i]??null,
     getItem:k=>data.get(String(k))??null,
-    setItem(k,v){data.set(String(k),String(v));sync()},
-    removeItem(k){data.delete(String(k));sync()},
-    clear(){data.clear();sync()}
+    setItem(k,v){k=String(k);v=String(v);data.set(k,v);send('storage-change',[k,v])},
+    removeItem(k){k=String(k);data.delete(k);send('storage-change',[k])},
+    clear(){data.clear();send('storage-change',[])}
   };
   Object.defineProperty(window,'localStorage',{value:new Proxy(storage,{
     get:(s,k)=>Reflect.has(s,k)?Reflect.get(s,k):data.get(String(k)),

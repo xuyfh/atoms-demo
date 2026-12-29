@@ -79,17 +79,39 @@ function dividers(data, width, top, bottom, count, horizontal) {
   return result
 }
 
+// A wrong grid can still have clean cuts at every requested divider. Reject
+// extra gutters inside a cell only if both sides carry substantial opacity.
+// Ignore single-pixel seams and small detached highlights. A thin visible
+// connector counts as part of the object, even when it isn't fully opaque.
+function hasExtraGutter(projection, opacity) {
+  let before = 0,
+    gap = 0
+  for (const value of projection) {
+    if (value) {
+      before += value
+      gap = 0
+    } else if (++gap >= 2 && Math.min(before, opacity - before) >= opacity / 5) return true
+  }
+  return false
+}
+
 function bounds(data, width, x0, y0, x1, y1) {
+  const columns = new Uint32Array(x1 - x0)
+  const rows = new Uint32Array(y1 - y0)
   let left = x1,
     right = x0,
     top = y1,
     bottom = y0,
+    opacity = 0,
     solid = 0
   for (let y = y0; y < y1; y++) {
     for (let x = x0; x < x1; x++) {
       const a = data[4 * (y * width + x) + 3]
       if (a >= 128) solid++
       if (a < 8) continue
+      columns[x - x0] += a
+      rows[y - y0] += a
+      opacity += a
       left = Math.min(left, x)
       right = Math.max(right, x + 1)
       top = Math.min(top, y)
@@ -98,6 +120,7 @@ function bounds(data, width, x0, y0, x1, y1) {
   }
   if (solid < Math.max(12, 0.01 * (x1 - x0) * (y1 - y0)) || right <= left || bottom <= top)
     throw invalidSheet()
+  if (hasExtraGutter(columns, opacity) || hasExtraGutter(rows, opacity)) throw invalidSheet()
   return { left, top, width: right - left, height: bottom - top }
 }
 

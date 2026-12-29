@@ -25,8 +25,9 @@ export async function presetFor(html: string) {
   for (const [key, render] of examples) if (render() === html) return key
   const webp = 'data:image/webp;base64,'
   if (html.indexOf(webp) !== html.lastIndexOf(webp)) {
-    const { layeredPage } = await import('./examples/layered-page')
+    const { layeredPage, reviewedPage } = await import('./examples/layered-page')
     if (html === layeredPage) return 'layers-1'
+    if (html === reviewedPage) return 'layers-2'
   }
   if (html.includes('圣诞惊喜礼盒') && html.includes(webp)) {
     const { snowPage } = await import('./examples/snow-page')
@@ -40,6 +41,7 @@ export async function presetFor(html: string) {
 
 export async function presetPage(key: string) {
   if (key === 'layers-1') return (await import('./examples/layered-page')).layeredPage
+  if (key === 'layers-2') return (await import('./examples/layered-page')).reviewedPage
   if (key === 'snow-1') return (await import('./examples/snow-page')).snowPage
   if (key === 'winter-1' || key === 'winter-2') {
     const { winterPages } = await import('./examples/winter-pages')

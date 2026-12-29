@@ -15,6 +15,8 @@ if (
   (process.platform !== 'win32' && (dir.uid !== process.getuid() || dir.mode & 0o077))
 )
   process.exit(1)
+const soloImages = channel ? undefined : new Map()
+
 function reply(id, body) {
   process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, ...body }) + '\n')
 }
@@ -48,7 +50,9 @@ async function handle(line) {
   if (method === 'tools/list') return reply(id, { result: { tools: channel ? teamTools : tools } })
   if (method !== 'tools/call') return reply(id, { error: { code: -32601, message: 'Method not found' } })
   try {
-    reply(id, { result: channel ? await forward(channel, params) : await callPage(root, params) })
+    reply(id, {
+      result: channel ? await forward(channel, params) : await callPage(root, params, undefined, soloImages),
+    })
   } catch (err) {
     reply(id, { result: result(err.code === 'ENOENT' ? '文件尚未创建。' : '临时文件操作失败。', true) })
   }

@@ -108,6 +108,34 @@ test('WebP downscaling stays on the grid even at a tight inline budget', async (
   assert.ok(side < 280 && side > 32)
 })
 
+test('reject extra rows and columns even when all the requested cuts land in transparent gaps', async () => {
+  const extraRow = await sheet(300, 200, empty, (fill) => {
+    for (let i = 0; i < 6; i++) fill(10 + (i % 3) * 100, 10 + Math.floor(i / 3) * 100, 75, 75, colors[i])
+  })
+  const extraColumn = await sheet(400, 100, empty, (fill) => {
+    for (let i = 0; i < 4; i++) fill(10 + i * 100, 10, 75, 75, colors[i])
+  })
+  await decode(extraRow, 3, 2)
+  for (const input of [extraRow, extraColumn])
+    await assert.rejects(encodeSprites(input, 45000, { columns: 3, rows: 1 }), {
+      code: 'INVALID_SPRITE_LAYOUT',
+    })
+})
+
+test('a detached highlight or a thin translucent connector does not split an icon', async () => {
+  const input = await sheet(240, 120, empty, (fill) => {
+    fill(15, 35, 90, 70, colors[0])
+    fill(54, 8, 12, 12, colors[1])
+    fill(130, 20, 35, 80, colors[2])
+    fill(195, 20, 35, 80, colors[2])
+    fill(165, 60, 30, 1, [...colors[2], 40])
+  })
+  const { at } = await decode(input, 2, 1)
+  assert.equal(at(0, 0.5, 0.5)[3], 255)
+  assert.equal(at(1, 0.2, 0.5)[3], 255)
+  assert.equal(at(1, 0.8, 0.5)[3], 255)
+})
+
 test('reject invalid grids, pseudo-transparency, missing, and inseparable objects', async () => {
   const transparent = await sheet(300, 100, empty, () => {})
   const missing = await sheet(300, 100, empty, (fill) => {

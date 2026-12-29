@@ -74,6 +74,9 @@ export type Options = {
 }
 export interface AppFile {
   published?: string
+  // Only a clone loses its original execution history. Refer to the img in
+  // that immutable snapshot rather than storing a second copy of its bytes.
+  clonedLayers?: Array<Omit<GeneratedImage, 'src'> & { index: number }>
   id: string
   title: string
   html: string

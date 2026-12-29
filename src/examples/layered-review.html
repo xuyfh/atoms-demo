@@ -1,0 +1,95 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>圣诞惊喜礼盒</title><style>
+*{box-sizing:border-box}body{margin:0;background:#10234a;color:#fff9df;font-family:system-ui,"PingFang SC",sans-serif;text-align:center}main{height:100vh;height:100dvh;position:relative;overflow:hidden;isolation:isolate;--size:min(27vw,28vh,260px)}.scene,main:after,#snow{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-3}main:after{content:"";background:linear-gradient(#06183d80,transparent 41%);z-index:-2}#snow{z-index:-1}i{position:absolute;background:white;border-radius:50%;animation:fall linear infinite;opacity:.75}@keyframes fall{from{transform:translateY(-2vh)}to{transform:translate(4vw,102vh)}}
+header{position:absolute;top:6%;width:100%;text-shadow:0 2px 8px #061c40}.script{font:italic bold min(5vw,3vh) Georgia;letter-spacing:.08em;color:#ffdf96}h1{font-size:min(11vw,8vh,86px);margin:.05em 0 .15em;letter-spacing:.04em;text-shadow:0 .055em #a95331,0 .1em .3em #142144}p{margin:0;font-size:clamp(15px,2.45vh,22px);letter-spacing:.09em}
+button{cursor:pointer;background:none;border:none;color:inherit;font:inherit;touch-action:manipulation;-webkit-tap-highlight-color:transparent}button:focus-visible{outline:3px solid #ffb724;outline-offset:3px;border-radius:18px}#history{position:absolute;right:3%;top:3%;display:flex;gap:6px;align-items:center;background:#10285299;border:1px solid #fff6;border-radius:30px;font-size:14px;padding:10px 15px}#history:hover{background:#254579}
+#boxes{position:absolute;inset:auto 0 9%;display:flex;justify-content:center;gap:min(3vw,6vh)}.gift{width:var(--size);height:var(--size);position:relative;padding:0;transition:opacity .2s,scale .2s}.gift:nth-child(2){top:3vh}.gift:before{content:"";position:absolute;inset:83% 2% -2%;background:radial-gradient(ellipse,#1925539c,transparent 70%);filter:blur(3px)}.tile{display:block;position:relative;overflow:hidden;width:100%;aspect-ratio:1;transition:transform .2s;pointer-events:none}.tile img{position:absolute;max-width:none}.gift:enabled:hover .tile{transform:translateY(-6%) scale(1.05)}.gift:enabled:active .tile{transform:scale(.94)}.dim{opacity:.35;scale:.86}.chosen{z-index:2}.chosen .tile{animation:jump .85s both;transform-origin:center bottom}@keyframes jump{0%{transform:none}19%{transform:scale(1.1,.82) rotate(-5deg)}45%{transform:translateY(-34%) rotate(6deg)}61%{transform:translateY(-38%) rotate(-4deg)}79%{transform:translateY(-21%) scale(1.08);opacity:1}100%{transform:translateY(0) scale(.55);opacity:0}}
+.chosen:after{content:"";position:absolute;inset:-55%;background:radial-gradient(circle,#fff,#ffe491b3 24%,transparent 62%);animation:flash .43s .54s both}@keyframes flash{from{scale:0;opacity:0}65%{opacity:1}to{scale:1.3;opacity:0}}
+dialog{width:min(88vw,365px);border:none;border-radius:28px;padding:28px;background:#fff9ec;color:#582c26;box-shadow:0 15px 65px #09173270;max-height:94dvh}dialog::backdrop{background:#051331a8;backdrop-filter:blur(4px)}#close{position:absolute;right:6px;top:5px;font-size:25px;width:44px;height:44px}h2{margin:0;font-size:22px}#result .tile{width:min(48vw,28vh,200px);margin:auto;background:radial-gradient(#ffdb78,transparent 69%)}strong{display:block;font-size:21px;color:#ad2928}small{display:block;margin:6px 0 14px;color:#795442}#again{border-radius:30px;width:100%;background:#bd302a;color:white;font-weight:bold;padding:12px}#again:hover{background:#a9231e}#list{max-height:55vh;overflow:auto;margin-top:14px}article{display:flex;align-items:center;gap:12px;border-top:1px solid #eadac5;padding:6px}article .tile{width:52px}#warning{background:#712b20;color:white;font-size:13px}
+@media(max-width:680px) and (orientation:portrait){header{top:11%}#history{top:2%;padding:8px 12px}main{--size:30vw}#boxes{bottom:15%;gap:2vw}}
+@media(max-height:500px){header{top:2%}.script{display:none}h1{font-size:8vh}#history{font-size:12px;padding:7px}dialog{padding:14px 25px}small{margin:3px 0 7px}}
+@media(prefers-reduced-motion:reduce){*,*:after{animation:none!important;transition:none!important}#snow{display:none}}
+@media(min-aspect-ratio:3/2){.scene{object-fit:fill}}@media(max-height:500px) and (orientation:landscape){main{--size:30vh}}@media(max-height:550px) and (orientation:portrait){header{top:15%}h1{font-size:7vh}.script{display:none}}
+</style></head><body><main><img src="{{image-1}}" alt="" class="scene"><img src="{{image-2}}" id="props" hidden alt=""><img src="{{image-3}}" id="prizes" hidden alt=""><div id="snow"></div><header><div class="script">✦ Merry Christmas ✦</div><h1>圣诞惊喜礼盒</h1><p id="tip" role="status">选一个礼盒，拆开你的惊喜</p></header><button id="history"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg>抽奖记录</button><div id="boxes"></div></main>
+<dialog aria-labelledby="title"><button id="close" aria-label="关闭">×</button><h2 id="title"></h2><div id="result"></div><div id="list"></div><div id="warning" role="status"></div><button id="again">再抽一次</button></dialog>
+<script>
+const $=id=>document.getElementById(id),modal=document.querySelector('dialog'),names=['雪人水晶球','糖霜姜饼人','驯鹿玩偶','蝴蝶结拐杖糖','金星挂饰','糖果圣诞袜'],key='xmas.gifts.v1',hint=$('tip').textContent,reduce=matchMedia('(prefers-reduced-motion: reduce)');
+let busy=false,origin,lastTap;
+const prefix=key+'.entry.',session=new Map();
+function valid(i){return Number.isInteger(i)&&i>=0&&i<names.length}
+function readRecords(){
+let legacy=[],all=new Map(session);
+function warn(){$('warning').textContent='部分本地记录无法读取，当前页面的抽奖仍可查看'}
+try{
+const data=JSON.parse(localStorage.getItem(key)??'[]');
+legacy=data.filter(valid);
+if(legacy.length!==data.length)warn()
+}catch{warn()}
+try{
+const count=localStorage.length;
+for(let n=0;n<count;n++){
+const id=localStorage.key(n);
+if(!id||!id.startsWith(prefix))continue;
+try{
+const entry=JSON.parse(localStorage.getItem(id));
+if(valid(entry.i)&&Number.isSafeInteger(entry.time)&&entry.time>=0)all.set(id,entry);
+else warn()
+}catch{warn()}
+}
+}catch{warn()}
+return [...all.values()].sort((a,b)=>b.time-a.time).map(e=>e.i).concat(legacy)
+}
+let seq=0;
+function appendRecord(i){
+const entry={i,time:Date.now()};
+const nonce=globalThis.crypto?.randomUUID?.()||Math.random().toString(36).slice(2)+Math.random().toString(36).slice(2);
+const id=prefix+entry.time+'.'+nonce+'.'+(++seq);
+session.set(id,entry);
+try{localStorage.setItem(id,JSON.stringify(entry))}
+catch{$('warning').textContent='无法保存记录，本次结果仅在当前页面保留'}
+}
+// 禁用按钮可能不产生 click，开盒期间也跟踪按下位置。
+function point(e){return {x:e.clientX,y:e.clientY,time:performance.now()}}
+document.addEventListener('pointerdown',e=>{
+if(busy&&!modal.open)lastTap=point(e)
+},true);
+document.addEventListener('click',e=>{
+if(e.detail===0&&!e.pointerType)return;
+const prev=lastTap,p=point(e);
+lastTap=p;
+if(prev&&p.time-prev.time<340&&Math.hypot(p.x-prev.x,p.y-prev.y)<=28){
+e.preventDefault();e.stopImmediatePropagation()
+}
+},true);
+for(let j=0;j<48;j++){let dot=document.createElement('i'),s=1+Math.random()*4;dot.style.cssText='width:'+s+'px;height:'+s+'px;left:'+Math.random()*100+'%;animation-duration:'+(7+Math.random()*10)+'s;animation-delay:-'+Math.random()*16+'s';$('snow').append(dot)}
+function tile(id,i){
+let span=document.createElement('span'),img=$(id).cloneNode();img.removeAttribute('id');img.hidden=false;img.draggable=false;span.className='tile';
+img.style.cssText='width:300%;height:'+(id==='props'?100:200)+'%;left:'+(-100*(i%3))+'%;top:'+(-100*Math.floor(i/3))+'%';
+span.append(img);return span}
+const gifts=['红金','冰蓝','松绿'].map((color,i)=>{
+let b=document.createElement('button');b.className='gift';b.setAttribute('aria-label','打开'+color+'礼盒');b.append(tile('props',i));b.onclick=()=>draw(b);$('boxes').append(b);return b});
+function show(win){
+$('title').textContent=win?'恭喜获得':'抽奖记录';$('again').hidden=$('result').hidden=!win;$('list').hidden=win;modal.showModal();$(win?'again':'close').focus()}
+$('history').onclick=()=>{
+if(busy||modal.open)return;
+const records=readRecords();origin=$('history');$('list').replaceChildren();
+if(!records.length)$('list').textContent='还没有记录，快去拆礼盒吧！';
+for(let i of records){let row=document.createElement('article');row.append(tile('prizes',i),names[i]);$('list').append(row)}
+show(false);$('list').scrollTop=0};
+function draw(b){
+if(busy||modal.open)return;
+busy=true;origin=b;
+const i=Math.floor(Math.random()*6);
+$('history').disabled=true;$('tip').textContent='正在拆开惊喜…';
+for(let g of gifts){g.disabled=true;g.classList.add(g===b?'chosen':'dim')}
+if(!reduce.matches&&b.animate)for(let j=0;j<28;j++){
+let star=document.createElement('span'),x=Math.random()*36-18,y=-55-Math.random()*55;star.style.cssText='position:absolute;left:46%;top:42%;opacity:0;color:#ffe175;text-shadow:0 0 6px orange;font-size:clamp(14px,3vh,27px);z-index:3';star.textContent='✦';b.append(star);
+star.animate([0,.25,.5,.75,1].map(t=>({opacity:1-t*t,transform:'translate('+(x*t)+'vw,'+(y*t+65*t*t)+'vh) rotate('+360*t+'deg)'})),{delay:590,duration:490});}
+setTimeout(()=>{
+appendRecord(i);
+if(lastTap)lastTap.time=performance.now();
+let label=document.createElement('strong'),note=document.createElement('small');label.textContent=names[i];note.textContent='虚拟奖品 · 已加入抽奖记录';$('result').replaceChildren(tile('prizes',i),label,note);show(true)
+},reduce.matches?120:1040)}
+$('close').onclick=$('again').onclick=()=>modal.close();
+modal.onclose=()=>{for(let g of gifts){g.disabled=false;g.className='gift';while(g.children.length>1)g.lastChild.remove()}$('history').disabled=false;$('tip').textContent=hint;busy=false;origin.focus({preventScroll:true})}
+document.addEventListener('keydown',e=>{if(e.repeat&&['Enter',' '].includes(e.key))e.preventDefault()})
+</script></body></html>

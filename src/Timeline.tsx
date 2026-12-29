@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import {
   Blocks,
   ChevronDown,
@@ -27,6 +27,8 @@ import { MemberFace } from './TeamFaces'
 import { Artwork } from './Dialogs'
 import './timeline.css'
 
+export type Playback = { run: Run; pause: () => void }
+
 type Props = {
   runs: Run[]
   model: string
@@ -37,7 +39,7 @@ type Props = {
   onResize?: () => void
   onPlan?: (run: Run) => void
   onSelectRecording?: () => void
-  onPlayback?: (run?: Run) => void
+  onPlayback?: (playback?: Playback) => void
 }
 
 const states = {
@@ -123,7 +125,9 @@ function TimelineImage({ image }: { image: GeneratedImage }) {
   )
 }
 
-function StepGroup({ steps, openPlan }: { steps: Step[]; openPlan?: () => void }) {
+type StepProps = { steps: Step[]; openPlan?: () => void; pause?: () => void }
+
+function StepGroup({ steps, openPlan, pause }: StepProps) {
   const first = steps[0]
   if (first.kind === 'message')
     return (
@@ -180,7 +184,7 @@ function StepGroup({ steps, openPlan }: { steps: Step[]; openPlan?: () => void }
             data-step-id={step === first ? undefined : step.id}
           >
             {(headline !== first || step !== first) && <b>{step.title}</b>}
-            {step.image?.src && <Artwork image={step.image} />}
+            {step.image?.src && <Artwork image={step.image} pause={pause} />}
             {step.detail && <div>{step.detail}</div>}
             {step.tasks?.map((task) => (
               <div key={task.actor}>
@@ -213,7 +217,7 @@ function TeamActivity({ run }: { run: Run }) {
   )
 }
 
-function TeamTurn({ steps, openPlan }: { steps: Step[]; openPlan?: () => void }) {
+function TeamTurn({ steps, openPlan, pause }: StepProps) {
   const [open, setOpen] = useState(true)
   const contentId = useId()
   const { actor } = steps[0]
@@ -248,7 +252,7 @@ function TeamTurn({ steps, openPlan }: { steps: Step[]; openPlan?: () => void })
             </button>
             <ol id={contentId} className="timeline-steps" hidden={!open}>
               {groupSteps(actions, 'kind').map((group) => (
-                <StepGroup key={group[0].id} steps={group} openPlan={openPlan} />
+                <StepGroup key={group[0].id} steps={group} openPlan={openPlan} pause={pause} />
               ))}
             </ol>
           </>
@@ -324,6 +328,7 @@ export function Timeline({
   const source = runs.find((item) => item.variant === variant) ?? runs[0]
   const [position, seek] = useState<number>()
   const [paused, setPaused] = useState(false)
+  const pause = useCallback(() => setPaused(true), [])
   const agent = source?.model ?? model
   const team = agent.startsWith('Codex CLI · 团队') || source?.steps.some((step) => step.actor)
   const playing = position !== undefined && !!recorded && !!source
@@ -357,8 +362,8 @@ export function Timeline({
     )
       return
     previous.current = run
-    playback(run)
-  }, [run, playback])
+    playback({ run, pause })
+  }, [run, playback, pause])
 
   useEffect(() => {
     if (!playing || !source?.ended) {
@@ -521,7 +526,12 @@ export function Timeline({
         <ol className="timeline-steps" id={contentId} hidden={!expanded} key={run.variant}>
           {groupSteps(run.steps, team ? 'actor' : 'kind').map((steps) =>
             team ? (
-              <TeamTurn key={steps[0].id} steps={steps} openPlan={onPlan ? () => onPlan(run) : undefined} />
+              <TeamTurn
+                key={steps[0].id}
+                steps={steps}
+                openPlan={onPlan ? () => onPlan(run) : undefined}
+                pause={playing ? pause : undefined}
+              />
             ) : (
               <StepGroup key={steps[0].id} steps={steps} />
             ),

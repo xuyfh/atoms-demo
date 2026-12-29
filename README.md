@@ -4,11 +4,15 @@
 
 用一句话生成能交互的网页，在同一个工作台里试用两种设计、调整细节、回到历史版本，发布作品链接，或导出单文件 HTML。初次打开显示一份可直接编辑的富士山行程。
 
-[试玩三色礼盒抽奖](https://xuyfh.github.io/atoms-demo/view.html#sample=1.layers-1) · [查看分层生图回放](https://xuyfh.github.io/atoms-demo/?example=layers)
+[试玩修复版](https://xuyfh.github.io/atoms-demo/view.html#sample=1.layers-2) · [查看团队修复过程](https://xuyfh.github.io/atoms-demo/?example=layers&version=2) · [对照首版](https://xuyfh.github.io/atoms-demo/view.html#sample=1.layers-1) · [查看首次分层生图回放](https://xuyfh.github.io/atoms-demo/?example=layers)
 
 输入「帮我做一个圣诞互动抽奖小游戏」。Mike 派工后，Alex 设计画面，并行生成雪夜背景、三个透明礼盒和六件透明奖品，编写落雪、礼盒跃起、金光粒子和开奖动画。单击任一礼盒即可体验，点「再抽一次」返回刚选的礼盒，右上角可查看记录。
 
 本次用时 4 分 49 秒，保留团队首次交付的页面。工作台的默认抽奖设计要求包括三选一、六件虚拟奖品、防连点和重玩时恢复焦点。点「4× 回放」，拖到 1 分 52 秒查看三路任务启动，3 分 43 秒时可以逐格查看和下载全部素材。实测 568 × 320 横屏能在首屏操作。宽屏会拉伸背景，奖品在大弹窗中略有放大。
+
+复测发现横屏持续点按中间礼盒会误触弹窗按钮，两个标签页也可能相互覆盖记录。团队用 2 分 30 秒修复交互逻辑，沿用三张原图和所有动画。修复版会过滤同一区域间隔小于 340 毫秒的连续点击，每次开奖独立保存。工作台内切换到修复版时会复制首版已有的记录。两个独立试玩链接各自保存数据。
+
+回放时打开大图会暂停计时，可选择任意一格下载透明 PNG。关闭后点播放继续。修改或克隆项目时，工作台按图片内容识别沿用的图集，替换图片后不会错误套用旧图的分格。
 
 [试玩上一轮单图版](https://xuyfh.github.io/atoms-demo/view.html#sample=1.snow-1) · [查看这次团队的真实回放](https://xuyfh.github.io/atoms-demo/?example=christmas-ai)
 

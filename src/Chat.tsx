@@ -30,7 +30,7 @@ import {
   Bot,
   X,
 } from 'lucide-react'
-import { Timeline } from './Timeline'
+import { Timeline, type Playback } from './Timeline'
 import { Menu } from './Menu'
 import { TeamFaces } from './TeamFaces'
 import { TeamMenu, TeamPicker, TeamStrip, type TeamControls } from './TeamPicker'
@@ -52,7 +52,7 @@ import {
 const Themes = lazy(() => import('./Themes').then((m) => ({ default: m.Themes })))
 interface Props extends TeamControls {
   replaying: boolean
-  onPlayback: (run?: Run) => void
+  onPlayback: (playback?: Playback) => void
   showPlan: (run: Run) => void
   queue: string[]
   paused: string[]
@@ -650,6 +650,14 @@ export function Chat({
             {project.example === 'christmas' && !busy && !theme && project.active < 2 && (
               <button className="restore-info" onClick={() => open(project.active === 1 ? 0 : 1)}>
                 <Gift /> {project.active === 1 ? '查看第一版团队回放' : '试玩三色礼盒精修版'}
+              </button>
+            )}
+            {project.example === 'layers' && recorded && !busy && !theme && (
+              <button
+                className="restore-info"
+                onClick={() => (project.active === 0 ? gameExample('layers') : open(0))}
+              >
+                <Layers /> {project.active === 0 ? '查看团队修复版' : '查看首次分层生图回放'}
               </button>
             )}
             {file &&

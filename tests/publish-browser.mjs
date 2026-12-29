@@ -9,7 +9,7 @@ const localView = new URL('view.html', url).href
 const browser = await chromium.launch({ channel: process.env.CHROME_CHANNEL || undefined })
 try {
   const author = await browser.newContext({ viewport: { width: 1360, height: 820 } })
-  const visitor = await browser.newContext({ viewport: { width: 375, height: 780 } })
+  const visitor = await browser.newContext({ viewport: { width: 375, height: 780 }, hasTouch: true })
   const errors = []
   for (const context of [author, visitor]) {
     context.setDefaultTimeout(8500)
@@ -121,6 +121,70 @@ try {
   assert.equal(await preview.getByText('同浏览器访客').count(), 0)
   await open(visitor, first, '富士山漫游记')
   console.log('PASS · 窄屏、自包含快照、跨浏览器打开、作者与访客数据隔离、旧链接可用')
+
+  // Dispatch real taps by screen coordinate. Repeated calls to the original
+  // disabled button cannot detect an overlapping dialog action.
+  const game = () => open(visitor, '#sample=1.layers-2', '圣诞惊喜礼盒')
+  const left = await game()
+  await left.tab.setViewportSize({ width: 568, height: 320 })
+  const history = async ({ frame, tab }, expected) => {
+    await frame.locator('#history').press('Enter')
+    await frame.locator('#list article').first().waitFor()
+    assert.equal(await frame.locator('#list article').count(), expected)
+    await tab.keyboard.press('Escape')
+    await frame.locator('#history:focus').waitFor()
+  }
+  for (const [reducedMotion, count] of [
+    ['no-preference', 1],
+    ['reduce', 2],
+  ]) {
+    await left.tab.emulateMedia({ reducedMotion })
+    // Separate the two independent tap sequences by more than the 340ms guard.
+    await left.tab.waitForTimeout(400)
+    const gift = left.frame.locator('.gift').nth(1)
+    const box = await gift.boundingBox()
+    const x = box.x + box.width / 2,
+      y = box.y + box.height / 2
+    for (let i = 0; i < 9; i++) {
+      await left.tab.touchscreen.tap(x, y)
+      await left.tab.waitForTimeout(180)
+    }
+    const again = left.frame.locator('#again')
+    await again.waitFor()
+    await left.tab.waitForTimeout(380)
+    await again.tap()
+    await left.frame.locator('.gift:focus').waitFor()
+    await history(left, count)
+  }
+  console.log('PASS · 短横屏连续触摸在正常和减少动态效果下都只记一次')
+
+  const right = await game()
+  await right.tab.emulateMedia({ reducedMotion: 'reduce' })
+  const pair = [left, right]
+  for (let n = 0; n < 3; n++) {
+    await Promise.all(
+      pair.map(async ({ frame }, i) => {
+        await frame
+          .locator('.gift')
+          .nth((n + i) % 3)
+          .press('Enter')
+        const again = frame.locator('#again')
+        await again.waitFor()
+        await again.press('Space')
+        await frame.locator('.gift:focus').waitFor()
+      }),
+    )
+  }
+  await Promise.all(
+    pair.map(async ({ tab }) => {
+      const preview = tab.frames().find((frame) => frame.parentFrame() === tab.mainFrame())
+      await preview.waitForFunction(() => localStorage.length === 8)
+    }),
+  )
+  await Promise.all(pair.map((tab) => history(tab, 8)))
+  await Promise.all(pair.map(({ tab }) => tab.reload()))
+  await Promise.all(pair.map((tab) => history(tab, 8)))
+  console.log('PASS · 双标签同时抽奖，打开记录和刷新后都保留双方结果')
 
   const bad = await visitor.newPage()
   await bad.goto(localView + '#app=1.broken')

@@ -22,7 +22,15 @@ import { Menu } from './Menu'
 import { Preview } from './Preview'
 import { MemberFace } from './TeamFaces'
 import { Artwork } from './Dialogs'
-import { imageLayers, type AppFile, type Attempt, type Run, type Step, type Variant } from './model'
+import {
+  imageLayers,
+  type AppFile,
+  type Attempt,
+  type Project,
+  type Run,
+  type Step,
+  type Variant,
+} from './model'
 import { members } from './team'
 import './build-workspace.css'
 
@@ -346,10 +354,13 @@ interface Props {
   planRequest?: { variant: Variant }
   drafts: Partial<Record<Variant, AppFile>>
   previous?: AppFile
+  project: Project
+  pauseReplay?: () => void
   warn: (message: string) => void
 }
 
-export function BuildWorkspace({ attempt, follow, setFollow, planRequest, drafts, previous, warn }: Props) {
+export function BuildWorkspace(props: Props) {
+  const { attempt, follow, setFollow, planRequest, drafts, previous, project, pauseReplay, warn } = props
   const [selected, select] = useState<Variant>('A')
   const [manual, choose] = useState<BuildView>('preview')
   useEffect(() => {
@@ -489,7 +500,7 @@ export function BuildWorkspace({ attempt, follow, setFollow, planRequest, drafts
             <GeneratedArt
               key={run.variant}
               steps={images}
-              pause={() => open('assets')}
+              pause={pauseReplay ?? (() => open('assets'))}
               relative={run.started === 0}
             />
           )}
@@ -500,7 +511,7 @@ export function BuildWorkspace({ attempt, follow, setFollow, planRequest, drafts
                   {artwork ? (
                     <WinterArt warn={warn} />
                   ) : (
-                    file && <Assets key={file.id} file={file} warn={warn} />
+                    file && <Assets key={file.id} file={file} project={project} warn={warn} />
                   )}
                 </div>
               </div>

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   AppWindow,
   ArrowUpRight,
@@ -20,7 +20,8 @@ import {
   SquareTerminal,
 } from 'lucide-react'
 import { ArtworkDialog, Dialog } from './Dialogs'
-import type { AppFile, GeneratedImage, Project, Run } from './model'
+import { layerIndex } from './layers'
+import { current as currentFile, type AppFile, type GeneratedImage, type Project } from './model'
 import { Timeline } from './Timeline'
 import './panels.css'
 
@@ -29,7 +30,6 @@ type Props = {
   view: PanelView
   project: Project
   file: AppFile
-  run?: Run
   showHistory: () => void
   share: () => void
   edit: (html: string, summary: string) => void
@@ -302,11 +302,20 @@ function AssetCard({
   )
 }
 
-export function Assets({ file, warn, run }: { file: Pick<AppFile, 'html'>; warn: Props['warn']; run?: Run }) {
-  const layers = new Map<string, GeneratedImage>()
-  for (const { status, image } of run?.steps ?? []) {
-    if (status === 'done' && image?.layer && image.src) layers.set(image.src, image)
-  }
+export function Assets({
+  file,
+  warn,
+  project,
+}: {
+  file: Pick<AppFile, 'html'>
+  warn: Props['warn']
+  project?: Project
+}) {
+  // A draft may reuse assets from the selected file before its own revision exists.
+  const layers = useMemo(() => {
+    const source = project && currentFile(project)
+    return project && source ? layerIndex(project, source.id) : new Map<string, GeneratedImage>()
+  }, [project])
   const [assets, setAssets] = useState<Asset[]>()
   const [error, setError] = useState(false)
   const [query, setQuery] = useState('')
@@ -333,7 +342,10 @@ export function Assets({ file, warn, run }: { file: Pick<AppFile, 'html'>; warn:
         .includes(query.trim().toLowerCase()),
   )
   const current = selected && visible?.includes(selected) ? selected : undefined
-  const download = (asset: Asset) => downloadImage(asset).catch(() => warn('这张图片无法导出。'))
+  const download = (asset: Asset) =>
+    downloadImage({ ...asset, name: layers.get(asset.src)?.name ?? asset.name }).catch(() =>
+      warn('这张图片无法导出。'),
+    )
   return (
     <>
       <div className="asset-toolbar">

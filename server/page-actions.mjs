@@ -3,7 +3,7 @@ import { constants } from 'node:fs'
 import { open, rename, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { inlineScripts, MAX_HTML, pageIssue } from './html.mjs'
-import { compactPage, materializePage } from './page-art.mjs'
+import { collectImages, compactPage, materializePage } from './page-art.mjs'
 
 export function applyEdits(source, response) {
   let edits
@@ -181,6 +181,12 @@ export async function callPage(root, { name, arguments: args = {} } = {}, onVeri
     if (problem) return result(problem + '请修复并重新检查。', true)
     onVerified(html)
     return result('已通过脚本语法和网页交付检查。')
+  }
+  // Team sessions supply their own registry. In solo mode, bind any imported
+  // WebP sources on the first read/edit, after the normal safe file read.
+  // Rebuilding on subsequent reads would make an edit change the handle IDs.
+  if (!onVerified && images?.size === 0) {
+    for (const [id, src] of collectImages(source)) images.set(id, src)
   }
   const editable = compactPage(source, images)
   if (name === 'edit_page') return save(root, applyEdits(editable, JSON.stringify(args)), images)

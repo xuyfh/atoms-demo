@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import {
   Check,
   Terminal,
@@ -97,7 +98,9 @@ export function ArtworkDialog({ image, onClose }: { image: GeneratedImage; onClo
     }
   }
 
-  return (
+  // The mobile layout hides one of the two panes. A modal inside that pane
+  // would turn invisible on rotation while still blocking the entire page.
+  return createPortal(
     <Dialog className="artwork-dialog" title={image.name} onClose={onClose}>
       <div className="artwork-view" data-sheet={!!count}>
         <img
@@ -168,7 +171,8 @@ export function ArtworkDialog({ image, onClose }: { image: GeneratedImage; onClo
           {cell ? '下载单格' : '下载图片'}
         </a>
       </footer>
-    </Dialog>
+    </Dialog>,
+    document.body,
   )
 }
 

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AlertTriangle } from 'lucide-react'
-import { saveState } from './store'
+import { applyStorageChange, watchState } from './store'
 import { type AppFile, uid } from './model'
 import { Dialog } from './Dialogs'
 import { editableText, isDesignTarget, type DesignMode, type DesignTarget, type TextEdit } from './design'
@@ -73,27 +73,23 @@ export function Preview({
           })
       }
       if (type === 'error' && typeof data === 'string') setError(data.slice(0, 100))
-      if (
-        transient ||
-        type !== 'state' ||
-        !data ||
-        typeof data !== 'object' ||
-        Array.isArray(data) ||
-        Object.values(data).some((v) => typeof v !== 'string')
-      )
-        return
-      try {
-        saveState(file.id, data)
-      } catch {
+      if (transient || type !== 'storage-change') return
+      applyStorageChange(file.id, data).catch(() => {
         warn('应用数据未保存，请检查浏览器存储空间。')
-      }
+      })
     }
+    const stopWatching = transient
+      ? undefined
+      : watchState(file.id, (data) => {
+          node.contentWindow?.postMessage({ channel, type: 'storage-update', data }, '*')
+        })
     window.addEventListener('message', receive)
     setError('')
     setEdit(undefined)
     node.srcdoc = isolated(file.html, file.id, channel, editable)
     return () => {
       pending.current++
+      stopWatching?.()
       window.removeEventListener('message', receive)
     }
   }, [file.html, file.id, editable, transient])

@@ -1,4 +1,5 @@
 import { blank, uid, type Project } from '../model'
+import { inheritState } from '../store'
 
 async function sample(example: 'christmas-ai' | 'layers') {
   if (example === 'layers') {
@@ -41,6 +42,43 @@ export async function gameExample(projects: Project[], example: 'christmas-ai' |
         time: Date.now(),
         prompt: request,
         files: [{ id: uid(), title: name, model: recording.model, html, opts: { variant: 'A' } }],
+        runs: [recording],
+        recorded: true,
+        summary,
+      },
+    ],
+  }
+}
+
+// Loading the reviewed sample is opt-in. Keep the original capture and any
+// subsequent user edits intact, and link the new branch to the original file.
+export async function reviewExample(projects: Project[]): Promise<Project> {
+  const project = await gameExample(projects, 'layers')
+  const { reviewedPage } = await import('./layered-page')
+  const active = project.versions.findIndex((v) => v.recorded && v.files[0]?.html === reviewedPage)
+  if (active !== -1) return { ...project, active }
+  const { request, recording } = await import('./layered-review')
+  const original = project.versions[0].files[0]
+  const file = { ...original, id: uid(), html: reviewedPage, published: undefined, model: recording.model }
+  let summary =
+    '团队沿用三张原图，修复横屏连续点击误抽和多标签页记录互相覆盖。通过版本历史可查看最初的生成过程。'
+  try {
+    inheritState(original.id, file.id)
+  } catch {
+    summary += ' 原版的本地记录未能复制。'
+  }
+  return {
+    ...project,
+    active: project.versions.length,
+    versions: [
+      ...project.versions,
+      {
+        id: uid(),
+        parent: original.id,
+        chosen: 0,
+        time: Date.now(),
+        prompt: request,
+        files: [file],
         runs: [recording],
         recorded: true,
         summary,
