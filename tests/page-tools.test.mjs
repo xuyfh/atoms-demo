@@ -87,6 +87,65 @@ test('bad packets and unsolicited notifications cannot execute tools or end the 
   await call('read_page', {}, true)
 })
 
+test('the CLI edits the short source while the saved document contains only the exact bundled illustration', async (t) => {
+  const { call, dir, request } = await fixture(t)
+  const image = await readFile(new URL('../src/examples/winter-sky.avif', import.meta.url), 'base64')
+  const uri = 'data:image/avif;base64,' + image
+  const marker = '{{WINTER_SKY}}'
+  const source = [
+    '<!doctype html><html><body>',
+    '<!-- <img src="{{WINTER_SKY}}"> -->',
+    '<img alt="{{WINTER_SKY}}" SRC = \'{{WINTER_SKY}}\'>',
+    '<p>冬日游戏</p>',
+    '<img src="data:image/avif;base64,AAAA">',
+    '<img src="data:image/png;base64,AAAB">',
+    '<script>const html=\'<img src="{{WINTER_SKY}}">\'</script>',
+    '</body></html>',
+  ].join('\n')
+  const full = source.replace("SRC = '" + marker + "'", "SRC = '" + uri + "'")
+  const info = await request('tools/call', { name: 'write_page', arguments: { html: source } })
+  assert.equal(info.structuredContent.illustration, 'winter-sky.avif')
+  assert.doesNotMatch(JSON.stringify(info), /base64/)
+  const path = join(dir, 'index.html')
+  assert.equal(await readFile(path, 'utf8'), full)
+  assert.equal(await call('read_page'), source)
+  assert.equal(await call('read_page', { start: source.indexOf('冬日'), length: 4 }), '冬日游戏')
+  await call('edit_page', { edits: [{ find: '冬日游戏', replace: '冬日活动' }] })
+  assert.equal(await readFile(path, 'utf8'), full.replace('冬日游戏', '冬日活动'))
+  await call('edit_page', {
+    edits: [{ find: "SRC = '" + marker + "'", replace: 'src="data:image/png;base64,AACC"' }],
+  })
+  assert.equal(
+    await readFile(path, 'utf8'),
+    source
+      .replace('冬日游戏', '冬日活动')
+      .replace("SRC = '" + marker + "'", 'src="data:image/png;base64,AACC"'),
+  )
+  // Editing an imported previous version takes the same path, without any in-memory project state.
+  await writeFile(path, full)
+  assert.equal(await call('read_page'), source)
+  const textOnly = '<code>{{WINTER_SKY}}</code><img src="{{OTHER}}">'
+  const written = await request('tools/call', { name: 'write_page', arguments: { html: textOnly } })
+  assert.equal(written.structuredContent, undefined)
+  assert.equal(await readFile(path, 'utf8'), textOnly)
+})
+
+test('repeated or oversized embedded images fail before rewriting the last good page', async (t) => {
+  const { call, dir } = await fixture(t)
+  const img = '<img src="{{WINTER_SKY}}">'
+  await call('write_page', { html: img })
+  const path = join(dir, 'index.html')
+  const original = await readFile(path, 'utf8')
+  const remaining = 256 * 1024 - Buffer.byteLength(original)
+  assert.ok(remaining > 0)
+  await call('write_page', { html: img + 'x'.repeat(remaining) })
+  assert.equal((await readFile(path)).length, 256 * 1024)
+  assert.match(await call('write_page', { html: img + 'x'.repeat(remaining - 1) + '雪' }, true), /256 KiB/)
+  assert.match(await call('write_page', { html: img.repeat(8000) }, true), /最多使用一次/)
+  assert.match(await call('edit_page', { edits: [{ find: img, replace: img + img }] }, true), /最多使用一次/)
+  assert.equal(await readFile(path, 'utf8'), original + 'x'.repeat(remaining))
+})
+
 test('stdio MCP rejects unsupported arguments, oversized pages and ambiguous edits without changing the original', async (t) => {
   const { call } = await fixture(t)
   const html = 'item item'

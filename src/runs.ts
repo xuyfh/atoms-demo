@@ -1,16 +1,43 @@
-import { runStates, stepKinds, type Run, type Step, type Variant, uid } from './model'
+import { runStates, stepKinds, type Run, type Step, type TeamTask, type Variant, uid } from './model'
 import { isActor } from './team'
 
 export type Report = (step: Step) => void
 const invalid = '执行记录不完整，请重试。'
 
+function parseTasks(input: unknown): TeamTask[] {
+  if (!Array.isArray(input) || !input.length || input.length > 3) throw Error(invalid)
+  const roles = new Set()
+  const tasks = input.map((item): TeamTask => {
+    const { actor, title, description } = item ?? {}
+    if (
+      !isActor(actor) ||
+      actor === 'mike' ||
+      roles.has(actor) ||
+      typeof title !== 'string' ||
+      !title.trim() ||
+      typeof description !== 'string' ||
+      !description.trim()
+    )
+      throw Error(invalid)
+    roles.add(actor)
+    return { actor, title, description }
+  })
+  if (!roles.has('alex')) throw Error(invalid)
+  return tasks
+}
+
 // Treat transport frames as untrusted and persist only the display fields.
 function parseStep(raw: unknown): Step {
   if (!raw || typeof raw !== 'object') throw Error(invalid)
-  const { id, kind, title, detail, status, at, ended, actor } = raw as Partial<Step>
+  const { id, kind, title, detail, status, at, ended, actor, tasks, handoff, illustration } =
+    raw as Partial<Step>
   if (
     (actor !== undefined && !isActor(actor)) ||
+    (illustration !== undefined &&
+      (illustration !== 'winter-sky.avif' || kind !== 'tool' || status !== 'done')) ||
+    (handoff !== undefined && (typeof handoff !== 'boolean' || kind !== 'message' || !actor)) ||
     (kind === 'delegate' && !actor) ||
+    (kind === 'plan' && (actor !== 'mike' || status !== 'done')) ||
     typeof id !== 'string' ||
     !id ||
     !kind ||
@@ -24,10 +51,22 @@ function parseStep(raw: unknown): Step {
     (ended !== undefined && !Number.isFinite(ended))
   )
     throw Error(invalid)
-  return { id, kind, title, detail, status, at, ended, actor }
+  return {
+    id,
+    kind,
+    title,
+    detail,
+    status,
+    at,
+    ended,
+    actor,
+    ...(illustration ? { illustration } : {}),
+    ...(handoff ? { handoff } : {}),
+    ...(kind === 'plan' ? { tasks: parseTasks(tasks) } : {}),
+  }
 }
 
-export async function readGeneration(response: Response, report: Report) {
+export async function readGeneration(response: Response, report: Report, draft?: (html: string) => void) {
   if (!response.body) throw Error(invalid)
   const reader = response.body.pipeThrough(new TextDecoderStream('utf-8', { fatal: true })).getReader()
   let buffer = ''
@@ -47,6 +86,13 @@ export async function readGeneration(response: Response, report: Report) {
           throw Error(invalid)
         }
         if (event?.type === 'step') report(parseStep(event.step))
+        else if (
+          event?.type === 'draft' &&
+          typeof event.html === 'string' &&
+          event.html &&
+          new Blob([event.html]).size <= 262144
+        )
+          draft?.(event.html)
         else if (event?.type === 'error' && typeof event.error === 'string') throw Error(event.error)
         else if (
           event?.type === 'result' &&

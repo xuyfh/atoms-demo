@@ -98,10 +98,11 @@ type Props = {
   update: (value: string) => void
   submit: () => void
   busy: boolean
+  queueing: boolean
   placeholder: string
 }
 
-export function TeamPicker({ controls, field, input, update, submit, busy, placeholder }: Props) {
+export function TeamPicker({ controls, field, input, update, submit, busy, queueing, placeholder }: Props) {
   const { team, available, setTeam, recipient, setRecipient, teamExample } = controls
   const [token, setToken] = useState<ReturnType<typeof mentionAt>>()
   const [index, highlight] = useState(0)
@@ -168,6 +169,7 @@ export function TeamPicker({ controls, field, input, update, submit, busy, place
     }
     if (
       team &&
+      !busy &&
       recipient &&
       el.selectionStart === 0 &&
       el.selectionEnd === 0 &&
@@ -183,7 +185,7 @@ export function TeamPicker({ controls, field, input, update, submit, busy, place
   }
   return (
     <>
-      {team && <TeamStrip {...controls} busy={busy} mention={open} />}
+      {team && !queueing && <TeamStrip {...controls} busy={busy} mention={open} />}
       <div
         className="member-field"
         onBlur={(e) => {
@@ -196,7 +198,7 @@ export function TeamPicker({ controls, field, input, update, submit, busy, place
           rows={2}
           maxLength={4000}
           value={input}
-          disabled={busy}
+          disabled={busy && !queueing}
           placeholder={placeholder}
           aria-autocomplete="list"
           aria-controls={showing ? listId : undefined}

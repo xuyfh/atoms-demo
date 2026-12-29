@@ -9,13 +9,18 @@ import { forward, openChannel } from '../server/team-channel.mjs'
 const [mike, emma, bob, alex] = ['PRIVATE-root', 'PRIVATE-1', 'PRIVATE-2', 'PRIVATE-3']
 const brief = '请创建计数器。PRIVATE-brief'
 const contract = '内联脚本。PRIVATE-contract'
-const page = '<button>计数</button><script>const PRIVATE_COUNT = 1</script>'
+const page =
+  '<!doctype html><html><body><button>计数</button><script>const PRIVATE_COUNT = 1; localStorage.getItem("counter")</script></body></html>'
+const emmaTask = { actor: 'emma', title: '确认用户流程', description: '列出确认计数器交互的验收条件。' }
+const bobTask = { actor: 'bob', title: '设计计数方案', description: '说明如何保存本机数据。' }
+const alexTask = { actor: 'alex', title: '实现计数器', description: '在手机和电脑上都能点击按钮增加次数。' }
+const tasks = [emmaTask, bobTask, alexTask]
 const product = '点击按钮增加一次计数。'
 const design = '计数使用整数表示。'
 const delivered = '已实现计数并检查脚本。'
 const reviewed = '已复核按钮和数据更新逻辑。'
 
-async function fixture(t, existing = false) {
+async function fixture(t, { existing = false, recipient } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'forma-worker-'))
   let channel
   t.after(async () => {
@@ -28,7 +33,15 @@ async function fixture(t, existing = false) {
   await writeFile(join(root, 'brief.txt'), brief, { mode: 0o600 })
   if (existing) await writeFile(join(root, 'index.html'), page, { mode: 0o600 })
   const steps = []
-  const team = createTeam(root, (step) => steps.push(step), 'emma', contract, existing)
+  const drafts = []
+  const team = createTeam(
+    root,
+    (step) => steps.push(step),
+    recipient,
+    contract,
+    existing,
+    (html) => drafts.push(html),
+  )
   channel = await openChannel(root, team.call)
   const send = (params) => forward(channel.path, params)
   async function call(threadId, name, args = {}, rejected = false) {
@@ -51,7 +64,7 @@ async function fixture(t, existing = false) {
       },
     })
   team.accept({ type: 'thread.started', thread_id: mike })
-  return { root, steps, team, send, call, deny, spawn }
+  return { root, steps, drafts, team, send, call, deny, spawn }
 }
 
 test('only a successful native child spawn and matching MCP metadata grant a unique role', async (t) => {
@@ -61,13 +74,17 @@ test('only a successful native child spawn and matching MCP metadata grant a uni
 
   team.accept({ type: 'thread.started', thread_id: emma })
   await deny(emma, 'read_brief')
+  await deny(mike, 'create_plan', { tasks })
+  assert.equal(await call(mike, 'read_brief'), brief)
+  spawn([alex])
+  await deny(alex, 'take_task', { role: 'alex' })
+  await call(mike, 'create_plan', { tasks })
+  await deny(alex, 'take_task', { role: 'emma' })
   spawn([emma], {}, 'item.started')
   spawn([emma], { status: 'failed' })
   spawn([emma], { sender_thread_id: bob })
   spawn([emma], { tool: 'wait_agent' })
   spawn([mike, bob])
-  await deny(bob, 'take_task', { role: 'bob' })
-  assert.equal(await call(mike, 'read_brief'), brief)
   await deny(mike, 'take_task', { role: 'emma' })
   await deny(emma, 'take_task', { role: 'emma' })
   spawn([emma, alex])
@@ -82,6 +99,7 @@ test('only a successful native child spawn and matching MCP metadata grant a uni
   await deny('PRIVATE-grandchild', 'take_task', { role: 'bob' })
   await call(bob, 'take_task', { role: 'bob' })
   for (const id of [mike, emma, bob]) {
+    await deny(id, 'write_design', { description: '展示真实设计说明。' })
     await deny(id, 'write_page', { html: page })
     await deny(id, 'edit_page', { edits: [{ find: '1', replace: '2' }] })
     await deny(id, 'check_page')
@@ -93,11 +111,134 @@ test('only a successful native child spawn and matching MCP metadata grant a uni
   team.accept({ type: 'turn.completed' })
   await deny(bob, 'submit_work', { summary: design })
   assert.equal(team.finish(false), false)
+  assert.equal(steps.at(-1).detail, 'Emma 未提交成果。')
+})
+
+test('one public plan must have unique roles, the requested specialist and a final engineer', async (t) => {
+  const { steps, call, deny, spawn } = await fixture(t, { recipient: 'bob' })
+  await call(mike, 'read_brief')
+  for (const invalid of [
+    [],
+    [bobTask],
+    [alexTask],
+    [alexTask, bobTask],
+    [bobTask, bobTask, alexTask],
+    [...tasks, alexTask],
+    [{ ...bobTask, actor: 'mike' }, alexTask],
+    [{ ...bobTask, title: '   ' }, alexTask],
+    [{ ...bobTask, title: '不完整\n标题' }, alexTask],
+    [{ ...bobTask, title: '字'.repeat(81) }, alexTask],
+    [bobTask, { ...alexTask, description: '/tmp/PRIVATE-path' }],
+    [bobTask, { ...alexTask, description: '<script>PRIVATE</script>' }],
+    [bobTask, { ...alexTask, description: '字'.repeat(481) }],
+    [bobTask, { ...alexTask, threadId: alex }],
+  ])
+    await deny(mike, 'create_plan', { tasks: invalid })
+  assert.ok(!steps.some((step) => step.kind === 'plan'))
+  await call(mike, 'create_plan', { tasks: [bobTask, alexTask] })
+  await deny(mike, 'create_plan', { tasks })
+  const plans = steps.filter((step) => step.kind === 'plan')
+  assert.equal(plans.length, 1)
+  assert.equal(plans[0].actor, 'mike')
+  assert.equal(plans[0].title, '创建任务')
+  assert.equal(plans[0].status, 'done')
+  assert.deepEqual(plans[0].tasks, [bobTask, alexTask])
+  spawn([emma, bob, alex])
+  await deny(emma, 'take_task', { role: 'emma' })
+  const instructions = await call(bob, 'take_task', { role: 'bob' })
+  assert.ok(instructions.includes(bobTask.description))
+  assert.match(instructions, /指定成员/)
+  await deny(bob, 'create_plan', { tasks })
+  await deny(alex, 'take_task', { role: 'alex' })
+  await call(bob, 'submit_work', { summary: design })
+  const handoff = await call(alex, 'take_task', { role: 'alex' })
+  assert.ok(handoff.includes(design))
+  assert.doesNotMatch(handoff, /Emma|undefined/)
+  assert.doesNotMatch(JSON.stringify(steps), /PRIVATE/)
+})
+
+test('a direct assignment works with no design file, and @Mike remains the reviewer', async (t) => {
+  for (const recipient of [undefined, 'mike', 'alex']) {
+    const { team, steps, call, deny, spawn, drafts } = await fixture(t, { recipient })
+    await call(mike, 'read_brief')
+    await call(mike, 'create_plan', { tasks: [alexTask] })
+    spawn([alex])
+    const request = await call(alex, 'take_task', { role: 'alex' })
+    assert.ok(request.includes(alexTask.description))
+    assert.doesNotMatch(request, /Emma|Bob|undefined/)
+    assert.deepEqual(
+      steps.filter((s) => s.kind === 'delegate').map((s) => [s.actor, s.title, s.detail]),
+      [['alex', alexTask.title, alexTask.description]],
+    )
+    await call(alex, 'write_page', { html: page })
+    await call(alex, 'check_page')
+    await deny(mike, 'submit_work', { summary: reviewed })
+    assert.equal(drafts.length, 0)
+    await call(alex, 'submit_work', { summary: delivered })
+    assert.deepEqual(drafts, [page])
+    await deny(alex, 'submit_work', { summary: delivered })
+    await deny(mike, 'submit_work', { summary: reviewed })
+    await call(mike, 'read_page')
+    await call(mike, 'submit_work', { summary: reviewed })
+    team.accept({ type: 'turn.completed' })
+    assert.equal(team.finish(false), true)
+    assert.equal(drafts.length, 1)
+    assert.deepEqual(
+      steps.filter((s) => s.handoff).map((s) => s.actor),
+      ['alex', 'mike'],
+    )
+    assert.doesNotMatch(JSON.stringify(steps), /PRIVATE|<script>/)
+  }
+})
+
+test('design notes cannot count as a page, and a failing team check can be repaired in place before preview', async (t) => {
+  const { root, steps, call, deny, spawn, drafts } = await fixture(t)
+  await call(mike, 'read_brief')
+  await call(mike, 'create_plan', { tasks: [alexTask] })
+  spawn([alex])
+  const prompt = await call(alex, 'take_task', { role: 'alex' })
+  assert.match(prompt, /write_design/)
+  const description = '正中放大计数按钮，显示今日次数，验收刷新后恢复。'
+  await deny(alex, 'write_design', { description: '/tmp/PRIVATE-path' })
+  await call(alex, 'write_design', { description })
+  assert.equal(await readFile(join(root, 'DESIGN.md'), 'utf8'), description)
+  const notes = steps.filter((s) => s.actor === 'alex' && s.title === '写入文件 DESIGN.md')
+  assert.deepEqual(
+    notes.map((s) => [s.kind, s.status, s.detail]),
+    [
+      ['write', 'running', description],
+      ['write', 'done', description],
+    ],
+  )
+  await deny(alex, 'submit_work', { summary: delivered })
+  for (const [html, problem] of [
+    [page.replace('</html>', ''), /文件结构/],
+    [page.replace('<body>', '<body><img src="https://example.invalid/PRIVATE">'), /外部资源/],
+    [page.replace('localStorage', 'sessionStorage'), /localStorage/],
+  ]) {
+    await call(alex, 'write_page', { html })
+    assert.match(await deny(alex, 'check_page'), problem)
+    await deny(alex, 'submit_work', { summary: delivered })
+  }
+  await call(alex, 'write_page', { html: page })
+  await call(alex, 'check_page')
+  await call(alex, 'edit_page', { edits: [{ find: '= 1', replace: '= 5' }] })
+  await deny(alex, 'submit_work', { summary: delivered })
+  assert.deepEqual(drafts, [])
+  await call(alex, 'check_page')
+  await call(alex, 'submit_work', { summary: delivered })
+  assert.deepEqual(drafts, [page.replace('= 1', '= 5')])
+  const checks = steps.filter((s) => s.kind === 'command' && s.status !== 'running')
+  assert.ok(checks.every((s) => s.detail.startsWith('node --check -\n')))
+  assert.match(checks[0].detail, /文件结构/)
+  assert.match(checks.at(-1).detail, /已通过/)
+  assert.doesNotMatch(JSON.stringify(steps), /PRIVATE|<script>/)
 })
 
 test('parallel plans feed the engineer, a changed page needs a fresh check and a final full review', async (t) => {
-  const { team, steps, root, spawn, call, deny } = await fixture(t, true)
+  const { team, steps, root, spawn, call, deny } = await fixture(t, { existing: true, recipient: 'emma' })
   await call(mike, 'read_brief')
+  await call(mike, 'create_plan', { tasks })
   spawn([emma, bob, alex])
   const [task, architecture] = await Promise.all([
     call(emma, 'take_task', { role: 'emma' }),
@@ -106,14 +247,13 @@ test('parallel plans feed the engineer, a changed page needs a fresh check and a
   assert.match(task, /指定成员/)
   assert.ok(task.includes(brief))
   assert.match(architecture, /@emma/)
-  const dispatch = steps.filter((s) => s.actor === 'mike' && s.kind === 'tool')
-  assert.equal(dispatch.filter((s) => s.status === 'running').length, 3)
+  assert.equal(
+    steps.some((s) => s.kind === 'tool'),
+    false,
+  )
   assert.deepEqual(
-    dispatch
-      .filter((s) => s.status === 'done')
-      .map((s) => s.detail)
-      .sort(),
-    ['Bob 已领取任务。', 'Emma 已领取任务。'],
+    steps.filter((s) => s.kind === 'plan').map((s) => s.tasks),
+    [tasks],
   )
   const starts = steps.filter((s) => s.kind === 'delegate')
   assert.equal(starts.length, 2)
@@ -131,11 +271,11 @@ test('parallel plans feed the engineer, a changed page needs a fresh check and a
   await call(alex, 'write_page', { html: page.replace('1', '2') })
   await deny(alex, 'submit_work', { summary: delivered })
   await call(alex, 'check_page')
-  await call(alex, 'edit_page', { edits: [{ find: '2', replace: ';' }] })
+  await call(alex, 'edit_page', { edits: [{ find: '2', replace: ')' }] })
   await deny(alex, 'submit_work', { summary: delivered })
   await deny(alex, 'check_page')
   await deny(alex, 'submit_work', { summary: delivered })
-  await call(alex, 'edit_page', { edits: [{ find: ';', replace: '3' }] })
+  await call(alex, 'edit_page', { edits: [{ find: '= )', replace: '= 3' }] })
   await call(alex, 'check_page')
   const final = page.replace('1', '3')
   assert.equal(await call(alex, 'read_page'), final)
@@ -162,7 +302,7 @@ test('parallel plans feed the engineer, a changed page needs a fresh check and a
     assert.equal(pair[0].at, pair[1].at)
   }
   assert.deepEqual(
-    steps.filter((s) => s.kind === 'message').map((s) => [s.actor, s.title]),
+    steps.filter((s) => s.kind === 'message' && s.handoff === true).map((s) => [s.actor, s.title]),
     [
       ['bob', design],
       ['emma', product],
@@ -174,10 +314,43 @@ test('parallel plans feed the engineer, a changed page needs a fresh check and a
   assert.doesNotMatch(JSON.stringify(steps), /PRIVATE|<script>/)
 })
 
+test('only a successful image write emits the Alex asset step; only the draft receives expanded HTML', async (t) => {
+  const { root, steps, call, deny, spawn, drafts, team } = await fixture(t)
+  await call(mike, 'read_brief')
+  await call(mike, 'create_plan', { tasks: [alexTask] })
+  spawn([alex])
+  const task = await call(alex, 'take_task', { role: 'alex' })
+  assert.match(task, /\{\{WINTER_SKY\}\}/)
+  const img = '<img src="{{WINTER_SKY}}">'
+  const source = page.replace('<body>', '<body>' + img)
+  const artSteps = () => steps.filter((s) => s.kind === 'tool' && s.title === '使用内置插画 winter-sky.avif')
+  await deny(alex, 'write_page', { html: source + img })
+  await call(alex, 'write_page', { html: page })
+  assert.deepEqual(artSteps(), [])
+  await call(alex, 'edit_page', { edits: [{ find: '<body>', replace: '<body>' + img }] })
+  assert.equal(await call(alex, 'read_page'), source)
+  assert.equal(artSteps()[0].actor, 'alex')
+  assert.equal(artSteps()[0].illustration, 'winter-sky.avif')
+  assert.equal(artSteps()[0].status, 'done')
+  await call(alex, 'edit_page', { edits: [{ find: '计数', replace: '继续计数' }] })
+  await call(alex, 'check_page')
+  await call(alex, 'submit_work', { summary: delivered })
+  const html = await readFile(join(root, 'index.html'), 'utf8')
+  assert.deepEqual(drafts, [html])
+  assert.match(html, /data:image\/avif;base64,/)
+  assert.equal(await call(mike, 'read_page'), source.replace('计数', '继续计数'))
+  await call(mike, 'submit_work', { summary: reviewed })
+  team.accept({ type: 'turn.completed' })
+  assert.equal(team.finish(false), true)
+  assert.equal(artSteps().length, 1)
+  assert.doesNotMatch(JSON.stringify(steps), /base64|PRIVATE/)
+})
+
 test('even a fully reviewed new page requires an uncancelled native turn completion', async (t) => {
   for (const cancelled of [false, true]) {
     const { team, call, spawn } = await fixture(t)
     await call(mike, 'read_brief')
+    await call(mike, 'create_plan', { tasks })
     spawn([emma, bob])
     await call(emma, 'take_task', { role: 'emma' })
     await call(bob, 'take_task', { role: 'bob' })
@@ -199,6 +372,7 @@ test('even a fully reviewed new page requires an uncancelled native turn complet
 test('only public commentary and valid summaries reach timeline messages', async (t) => {
   const { team, steps, call, deny, spawn } = await fixture(t)
   await call(mike, 'read_brief')
+  await call(mike, 'create_plan', { tasks })
   spawn([emma])
   await call(emma, 'take_task', { role: 'emma' })
   const item = (fields) =>
@@ -239,6 +413,7 @@ test('cancellation and failed turns settle pending tasks once and ignore late ev
   for (const cancel of [true, false]) {
     const { team, steps, call, deny, spawn } = await fixture(t)
     await call(mike, 'read_brief')
+    await call(mike, 'create_plan', { tasks })
     spawn([emma])
     await call(emma, 'take_task', { role: 'emma' })
     if (!cancel)

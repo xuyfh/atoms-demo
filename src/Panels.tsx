@@ -286,7 +286,7 @@ function AssetCard({
   )
 }
 
-function Assets({ file, warn }: Props) {
+export function Assets({ file, warn }: { file: Pick<AppFile, 'html'>; warn: Props['warn'] }) {
   const [assets, setAssets] = useState<Asset[]>()
   const [error, setError] = useState(false)
   const [query, setQuery] = useState('')

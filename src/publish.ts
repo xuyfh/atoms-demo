@@ -16,7 +16,7 @@ export async function publicationHtml(fragment: string) {
 }
 
 export async function publish(html: string) {
-  const key = presetFor(html)
+  const key = await presetFor(html)
   const fragment = key ? preset + key : await encodePage(html)
   if ((await publicationHtml(fragment)) !== html) throw Error('无法验证发布内容，请重试。')
   return fragment

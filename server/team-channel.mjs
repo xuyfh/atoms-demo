@@ -5,12 +5,38 @@ import { once } from 'node:events'
 import { MAX_HTML } from './html.mjs'
 import { tools, object, string } from './page-actions.mjs'
 
+const actor = { ...string, enum: ['emma', 'bob', 'alex'] }
 export const teamTools = [
   ...tools,
   {
+    name: 'create_plan',
+    description:
+      '仅限 Mike 读取需求后创建一次任务清单。明确的单页需求直接交给 alex。按需先安排 emma 或 bob，每人一个任务，alex 必须排在最后。标题和具体任务描述会向用户展示。',
+    inputSchema: object({
+      tasks: {
+        type: 'array',
+        minItems: 1,
+        maxItems: actor.enum.length,
+        items: object({
+          actor,
+          title: { ...string, minLength: 1, maxLength: 80 },
+          description: { ...string, minLength: 1, maxLength: 480 },
+        }),
+      },
+    }),
+    annotations: { readOnlyHint: false, openWorldHint: false },
+  },
+  {
     name: 'take_task',
     description: '仅限新启动的 Codex 子代理。亲自认领自己的角色，获得需求和上游交付物。',
-    inputSchema: object({ role: { ...string, enum: ['emma', 'bob', 'alex'] } }),
+    inputSchema: object({ role: actor }),
+    annotations: { readOnlyHint: false, openWorldHint: false },
+  },
+  {
+    name: 'write_design',
+    description:
+      'Alex 在开发前用简短中文撰写设计说明，保存为 DESIGN.md。说明布局、交互、图形和验收要点，内容会展示给用户。',
+    inputSchema: object({ description: { ...string, minLength: 1, maxLength: 480 } }),
     annotations: { readOnlyHint: false, openWorldHint: false },
   },
   {

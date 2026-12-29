@@ -4,6 +4,7 @@ export type Kind = (typeof kinds)[number]
 export type Variant = 'A' | 'B'
 export type Mode = 'local' | 'cloud' | 'direct' | 'codex'
 export const stepKinds = [
+  'plan',
   'delegate',
   'session',
   'read',
@@ -16,7 +17,15 @@ export const stepKinds = [
   'message',
 ] as const
 export const runStates = ['running', 'done', 'failed', 'cancelled'] as const
+export interface TeamTask {
+  actor: Exclude<Actor, 'mike'>
+  title: string
+  description: string
+}
 export interface Step {
+  illustration?: 'winter-sky.avif'
+  handoff?: boolean
+  tasks?: TeamTask[]
   actor?: Actor
   id: string
   kind: (typeof stepKinds)[number]
@@ -76,7 +85,7 @@ export interface Revision {
 }
 export interface Project {
   lastAttempt?: Attempt
-  example?: 'coffee' | 'team'
+  example?: 'coffee' | 'team' | 'christmas'
   id: string
   name: string
   updated: number

@@ -21,11 +21,19 @@ for (const kind of kinds) {
   }
 }
 
-export function presetFor(html: string) {
+export async function presetFor(html: string) {
   for (const [key, render] of examples) if (render() === html) return key
+  if (html.includes('圣诞')) {
+    const { winterPages } = await import('./examples/winter-pages')
+    return Object.entries(winterPages).find(([, page]) => page === html)?.[0]
+  }
 }
 
-export function presetPage(key: string) {
+export async function presetPage(key: string) {
+  if (key === 'winter-1' || key === 'winter-2') {
+    const { winterPages } = await import('./examples/winter-pages')
+    return winterPages[key]
+  }
   const render = examples.get(key)
   if (!render) throw Error('找不到这份示例，请确认链接是否完整。')
   return render()

@@ -5,6 +5,8 @@ import {
   CircleAlert,
   CircleCheck,
   CircleStop,
+  ClipboardPlus,
+  ChevronRight,
   CodeXml,
   File,
   FilePenLine,
@@ -29,6 +31,9 @@ type Props = {
   initiallyOpen?: boolean
   recorded?: boolean
   onResize?: () => void
+  onPlan?: (run: Run) => void
+  onSelectRecording?: () => void
+  onPlayback?: (run?: Run) => void
 }
 
 const states = {
@@ -48,6 +53,7 @@ const icons = {
   check: MonitorCheck,
   repair: Wrench,
   delegate: UsersRound,
+  plan: ClipboardPlus,
 }
 
 function duration(ms: number) {
@@ -73,12 +79,16 @@ function Elapsed({ run, position }: { run: Run; position?: number }) {
   )
 }
 
-function groupSteps(steps: Step[], team: boolean) {
+function groupSteps(steps: Step[], by: 'actor' | 'kind') {
   const groups: Step[][] = []
   for (const step of steps) {
     const last = groups.at(-1)
     // Only consecutive events share a turn, so overlapping assignments retain their start order.
-    if (last && (team ? last[0].actor === step.actor : last[0].kind === step.kind && step.kind !== 'message'))
+    if (
+      last &&
+      last[0][by] === step[by] &&
+      (by === 'actor' || (step.kind !== 'message' && step.kind !== 'plan'))
+    )
       last.push(step)
     else groups.push([step])
   }
@@ -93,7 +103,7 @@ function headlineFor(steps: Step[]) {
   )
 }
 
-function StepGroup({ steps }: { steps: Step[] }) {
+function StepGroup({ steps, openPlan }: { steps: Step[]; openPlan?: () => void }) {
   const first = steps[0]
   if (first.kind === 'message')
     return (
@@ -101,6 +111,17 @@ function StepGroup({ steps }: { steps: Step[] }) {
         {first.title}
       </li>
     )
+  if (first.kind === 'plan' && openPlan) {
+    return (
+      <li data-step-id={first.id} data-status={first.status} data-kind="plan">
+        <button className="team-plan-action" onClick={openPlan} title="查看计划器">
+          <ClipboardPlus aria-hidden="true" />
+          {first.title}
+          <ChevronRight aria-hidden="true" />
+        </button>
+      </li>
+    )
+  }
   const Icon = icons[first.kind]
   const headline = headlineFor(steps)
   const status = headline.status
@@ -122,9 +143,19 @@ function StepGroup({ steps }: { steps: Step[] }) {
           </span>
         </summary>
         {steps.map((step) => (
-          <div key={step.id} className="timeline-detail" data-status={step.status}>
+          <div
+            key={step.id}
+            className="timeline-detail"
+            data-status={step.status}
+            data-step-id={step === first ? undefined : step.id}
+          >
             {(headline !== first || step !== first) && <b>{step.title}</b>}
             {step.detail && <div>{step.detail}</div>}
+            {step.tasks?.map((task) => (
+              <div key={task.actor}>
+                {actorName(task.actor)} · {task.title}
+              </div>
+            ))}
             <span className="timeline-state">{states[step.status].label}</span>
             {step.ended !== undefined && ' · ' + duration(step.ended - step.at)}
           </div>
@@ -138,60 +169,72 @@ function actorName(actor?: Actor) {
   return actor ? members[actor].name : '系统检查'
 }
 
-function TeamStatus({ run }: { run: Run }) {
-  const participants = [...new Set(run.steps.flatMap((step) => (step.actor ? [step.actor] : [])))]
+function TeamActivity({ run }: { run: Run }) {
   const pending = run.steps.filter((step) => step.status === 'running')
-  // The parent CLI turn can span the lifetime of several parallel tasks.
   const work = pending.filter((step) => step.kind !== 'session' && step.kind !== 'generate')
   const current = [...new Set((work.length ? work : pending).map((step) => step.actor))]
-  const active = run.status === 'running' && current.length > 0
-  const names = active ? current.map(actorName).join('、') : '团队协作'
-  const status =
-    run.status === 'running' ? (current.length > 1 ? '并行工作中' : '工作中') : states[run.status].label
   return (
-    <div className="team-status" data-status={run.status}>
-      <div className="team-portraits" aria-hidden="true">
-        {participants.map((actor) => (
-          <span key={actor} title={actorName(actor)} data-active={active && current.includes(actor)}>
-            <MemberFace actor={actor} />
-          </span>
-        ))}
-      </div>
-      <strong title={names}>{names}</strong>
-      <span className="timeline-state">{status}</span>
+    <div className="team-status" data-status="running" role="status">
+      <LoaderCircle aria-hidden="true" />
+      {current.length > 0 && <span>{current.map(actorName).join('、')}</span>}
+      <span>{current.length > 1 ? '并行工作中' : '工作中'}</span>
     </div>
   )
 }
 
-function TeamTurn({ steps }: { steps: Step[] }) {
+function TeamTurn({ steps, openPlan }: { steps: Step[]; openPlan?: () => void }) {
   const [open, setOpen] = useState(true)
   const contentId = useId()
   const { actor } = steps[0]
-  const count = steps.filter((step) => step.kind !== 'message').length
   const { status } = headlineFor(steps)
   const Icon = states[status].icon
+  const operations = steps.filter((step) => step.kind !== 'message')
+  const count = operations.filter((step) => step.status === 'done' || step.status === 'failed').length
+  const label = count ? '已处理 ' + count + ' 步' : status === 'cancelled' ? '已停止' : '工作流程'
+  // Submitted results and assignments stay legible even with tool details closed.
+  const actions = operations.length ? steps.filter((step) => !step.handoff) : []
+  const assignments = steps.find((step) => step.kind === 'plan')?.tasks
   return (
     <li className="team-turn" data-actor={actor ?? 'system'} data-status={status}>
-      <button
-        className="team-turn-toggle"
-        aria-expanded={open}
-        aria-controls={contentId}
-        onClick={() => setOpen(!open)}
-      >
+      <div className="team-author">
         {actor ? <MemberFace actor={actor} /> : <MonitorCheck aria-hidden="true" className="team-system" />}
-        <b>{actorName(actor)}</b>
+        <span>{actorName(actor)}</span>
         {actor && <span className="team-role">{members[actor].role}</span>}
-        <span className="team-turn-state">
-          {!!count && count + ' 步'}
-          <Icon aria-label={states[status].label} />
-        </span>
-        <ChevronDown aria-hidden="true" />
-      </button>
-      <ol id={contentId} className="timeline-steps" hidden={!open}>
-        {steps.map((step) => (
-          <StepGroup key={step.id} steps={[step]} />
+      </div>
+      <div className="team-contribution">
+        {actions.length > 0 && (
+          <>
+            <button
+              className="team-turn-toggle"
+              aria-label={actorName(actor) + ' · ' + label}
+              aria-expanded={open}
+              aria-controls={contentId}
+              onClick={() => setOpen(!open)}
+            >
+              <Icon aria-label={states[status].label} />
+              {label}
+              <ChevronDown aria-hidden="true" />
+            </button>
+            <ol id={contentId} className="timeline-steps" hidden={!open}>
+              {groupSteps(actions, 'kind').map((group) => (
+                <StepGroup key={group[0].id} steps={group} openPlan={openPlan} />
+              ))}
+            </ol>
+          </>
+        )}
+        {assignments?.map(({ actor: recipient, description }) => (
+          <div className="team-handoff" key={recipient}>
+            {description} <span className="team-mention">@{actorName(recipient)}</span>
+          </div>
         ))}
-      </ol>
+        {steps
+          .filter((step) => !operations.length || step.handoff)
+          .map((step) => (
+            <div className="team-handoff" data-step-id={step.id} data-kind={step.kind} key={step.id}>
+              {step.title}
+            </div>
+          ))}
+      </div>
     </li>
   )
 }
@@ -212,7 +255,18 @@ function atPosition(run: Run, position: number): Run {
   }
 }
 
-export function Timeline({ runs, model, live, selected, initiallyOpen, onResize, recorded }: Props) {
+export function Timeline({
+  runs,
+  model,
+  live,
+  selected,
+  initiallyOpen,
+  onResize,
+  recorded,
+  onPlan,
+  onSelectRecording,
+  onPlayback,
+}: Props) {
   const [variant, select] = useState(selected)
   const [open, setOpen] = useState<boolean>()
   const expanded = open ?? (live || !!initiallyOpen)
@@ -220,10 +274,38 @@ export function Timeline({ runs, model, live, selected, initiallyOpen, onResize,
   const root = useRef<HTMLDivElement>(null)
   const source = runs.find((item) => item.variant === variant) ?? runs[0]
   const [position, seek] = useState<number>()
-  const playing = position !== undefined
+  const agent = source?.model ?? model
+  const team = agent.startsWith('Codex CLI · 团队') || source?.steps.some((step) => step.actor)
+  const playing = position !== undefined && !!recorded && !!source
   const run = playing ? atPosition(source, position) : source
+  const playback = playing && team ? onPlayback : undefined
+  const previous = useRef<Run>(undefined)
   useEffect(() => {
-    if (!playing || !source.ended || !recorded) {
+    if (team && !onPlayback) seek(undefined)
+  }, [team, onPlayback])
+  useEffect(() => {
+    if (!playback) return
+    return () => {
+      previous.current = undefined
+      playback(undefined)
+    }
+  }, [playback, source?.variant])
+  useEffect(() => {
+    if (!playback) return
+    // Only the timer changes on most ticks. Keep the work pane (and its
+    // preview iframe) stable until an event starts or finishes.
+    const last = previous.current?.steps
+    if (
+      last?.length === run.steps.length &&
+      run.steps.every((s, i) => s.id === last[i].id && s.status === last[i].status)
+    )
+      return
+    previous.current = run
+    playback(run)
+  }, [run, playback])
+
+  useEffect(() => {
+    if (!playing || !source?.ended) {
       seek(undefined)
       return
     }
@@ -233,15 +315,19 @@ export function Timeline({ runs, model, live, selected, initiallyOpen, onResize,
       seek(next >= source.ended! ? undefined : next)
     }, 80)
     return () => clearInterval(timer)
-  }, [playing, source, recorded])
+  }, [playing, source?.started, source?.ended])
   useEffect(() => {
     if (playing) {
       const last = root.current?.querySelector('.timeline-body > ol > li:last-child')
-      const tail = last?.querySelector('ol:not([hidden]) > li:last-child') ?? last
+      const tail =
+        last?.querySelector('.team-handoff:last-child,ol:not([hidden]):last-child > li:last-child') ?? last
       tail?.scrollIntoView({ block: 'nearest' })
     }
   }, [playing, run?.steps.length])
-  useEffect(() => select(selected), [selected])
+  useEffect(() => {
+    seek(undefined)
+    select(selected)
+  }, [selected])
   useEffect(() => {
     if (!root.current || !onResize) return
     const observer = new ResizeObserver(() => onResize())
@@ -250,18 +336,47 @@ export function Timeline({ runs, model, live, selected, initiallyOpen, onResize,
   }, [live, onResize])
 
   if (!run) return null
-  const agent = run.model ?? model
   const isCodex = agent === 'Codex CLI' || agent === 'Codex CLI · 回放'
-  const team = run.steps.some((step) => step.actor)
   const Status = states[run.status].icon
   const count = run.steps.filter(
     (step) => step.kind !== 'message' && (step.status === 'done' || step.status === 'failed'),
   ).length
+  const overview = (
+    <div className="timeline-overview" data-status={run.status}>
+      <button
+        className="timeline-toggle"
+        aria-expanded={expanded}
+        aria-label={run.status === 'running' && count ? '正在处理，已处理 ' + count + ' 步' : undefined}
+        aria-controls={contentId}
+        onClick={() => {
+          setOpen(!expanded)
+          seek(undefined)
+        }}
+      >
+        {team && run.status !== 'running' ? (
+          <span className="team-status" data-status={run.status}>
+            <Status aria-label={states[run.status].label} />
+          </span>
+        ) : (
+          !team && <Status aria-hidden="true" />
+        )}
+        {run.status === 'failed' && '执行失败 · '}
+        {run.status === 'cancelled' && '已停止 · '}
+        {team
+          ? '协作记录' + (count ? ' · ' + count + ' 步' : '')
+          : run.status === 'running' && !count
+            ? '正在处理'
+            : '已处理 ' + count + ' 步'}
+        <ChevronDown aria-hidden="true" />
+      </button>
+      <Elapsed run={run} position={position} />
+    </div>
+  )
   return (
     <div className="timeline" ref={root} data-playing={playing} data-recorded={recorded} data-team={team}>
       <div className="timeline-agent">
         {team ? (
-          <TeamStatus run={run} />
+          overview
         ) : (
           <>
             <img src="./engineer.svg" alt="" />
@@ -269,11 +384,12 @@ export function Timeline({ runs, model, live, selected, initiallyOpen, onResize,
             <span>工程师</span>
           </>
         )}
-        {isCodex && <small className="timeline-source">{agent}</small>}
+        {!team && isCodex && <small className="timeline-source">{agent}</small>}
         {recorded && source.ended && (
           <button
             className="timeline-replay"
             onClick={() => {
+              if (!playing && team) onSelectRecording?.()
               setOpen(true)
               seek(playing ? undefined : source.started)
             }}
@@ -311,34 +427,17 @@ export function Timeline({ runs, model, live, selected, initiallyOpen, onResize,
         )}
       </div>
       <div className="timeline-body">
-        <div className="timeline-overview" data-status={run.status}>
-          <button
-            className="timeline-toggle"
-            aria-expanded={expanded}
-            aria-label={run.status === 'running' && count ? '正在处理，已处理 ' + count + ' 步' : undefined}
-            aria-controls={contentId}
-            onClick={() => {
-              setOpen(!expanded)
-              seek(undefined)
-            }}
-          >
-            <Status aria-hidden="true" />
-            {run.status === 'failed' && '执行失败 · '}
-            {run.status === 'cancelled' && '已停止 · '}
-            {run.status === 'running' && !count ? '正在处理' : '已处理 ' + count + ' 步'}
-            <ChevronDown aria-hidden="true" />
-          </button>
-          <Elapsed run={run} position={position} />
-        </div>
+        {!team && overview}
         <ol className="timeline-steps" id={contentId} hidden={!expanded} key={run.variant}>
-          {groupSteps(run.steps, team).map((steps) =>
+          {groupSteps(run.steps, team ? 'actor' : 'kind').map((steps) =>
             team ? (
-              <TeamTurn key={steps[0].id} steps={steps} />
+              <TeamTurn key={steps[0].id} steps={steps} openPlan={onPlan ? () => onPlan(run) : undefined} />
             ) : (
               <StepGroup key={steps[0].id} steps={steps} />
             ),
           )}
         </ol>
+        {team && run.status === 'running' && <TeamActivity run={run} />}
       </div>
     </div>
   )

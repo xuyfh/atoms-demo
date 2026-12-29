@@ -124,14 +124,21 @@ test('team steps stream in order and the delivered page is checked before the te
   const step = { id: 'review', kind: 'message', title: '已核对范围', actor: 'emma', at: 10, status: 'done' }
   const { send } = await fixture(
     t,
-    async (_messages, _signal, _previous, emit) => {
+    async (_messages, _signal, _previous, emit, { draft }) => {
       emit(step)
+      draft(html)
+      emit({ ...step, id: 'acceptance', actor: 'mike', title: '已验收', handoff: true })
       return html
     },
     true,
   )
   const frames = await events(await send({ recipient: 'emma' }, stream))
   assert.deepEqual(frames.shift(), { type: 'step', step })
+  assert.deepEqual(frames.shift(), { type: 'draft', html })
+  assert.deepEqual(frames.shift(), {
+    type: 'step',
+    step: { ...step, id: 'acceptance', actor: 'mike', title: '已验收', handoff: true },
+  })
   assert.deepEqual(frames.pop(), { type: 'result', html, model: teamModel })
   assert.deepEqual(
     frames.map(({ step }) => [step.kind, step.status]),

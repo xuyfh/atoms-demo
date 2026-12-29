@@ -187,6 +187,7 @@ async function remote(
   service: Service,
   signal: AbortSignal,
   report: Report,
+  draft?: (html: string) => void,
 ): Promise<AppFile> {
   const direct = service.mode === 'direct'
   const codex = service.mode === 'codex'
@@ -225,7 +226,7 @@ async function remote(
   })
   const result =
     codex && response.ok && response.headers.get('content-type')?.split(';')[0] === 'application/x-ndjson'
-      ? await readGeneration(response, report)
+      ? await readGeneration(response, report, service.team ? draft : undefined)
       : await response.json().catch(() => null)
   if (!response.ok)
     throw Error(
@@ -254,10 +255,11 @@ export async function generate(
   service: Service,
   signal: AbortSignal,
   report: Report,
+  draft?: (html: string) => void,
 ) {
   if (service.mode !== 'local') {
     const candidate = await check(
-      await remote(prompt, previous, variant, service, signal, report),
+      await remote(prompt, previous, variant, service, signal, report, draft),
       signal,
       report,
     )

@@ -1,5 +1,4 @@
-import { Script } from 'node:vm'
-import { inlineScripts, MAX_HTML } from './html.mjs'
+import { pageIssue, MAX_HTML } from './html.mjs'
 import { buildPrompt } from '../src/buildPrompt.mjs'
 
 const MAX_REQUEST = 640 * 1024
@@ -52,7 +51,7 @@ function openStream(res) {
   return (event) => {
     if (res.destroyed || res.writableEnded) return
     const line = JSON.stringify(event) + '\n'
-    if (event.type === 'step') res.write(line)
+    if (event.type === 'step' || event.type === 'draft') res.write(line)
     else res.end(line)
   }
 }
@@ -117,31 +116,6 @@ async function input(req) {
   return { prompt: prompt.trim(), previous, variant, provider, team, recipient }
 }
 
-// A quality check for repair feedback. Only the preview sandbox isolates generated code.
-function issue(html) {
-  if (!/^<!doctype\s+html\s*>\s*<html\b/i.test(html) || !/<\/html>$/i.test(html) || !/<body\b/i.test(html)) {
-    return '文件结构不完整。请检查开头的 <!doctype html>、紧随的 <html>、明确的 <body> 以及结尾的 </html>。'
-  }
-  const resources =
-    /<(?:script|link|img|source|iframe|video|audio)\b[^<>]*?\s(?:src|href)\s*=\s*["']?([^\s"'>]+)/gi
-  for (const [, src] of html.matchAll(resources)) {
-    if (!/^(?:data:|#)/i.test(src)) return '发现外部资源，请改用内联样式、脚本和 SVG。'
-  }
-  if (/@import\s+(?:url\(|["'])|url\(\s*["']?(?:https?:)?\/\//i.test(html)) {
-    return '请移除外部 CSS 引用和远程资源。'
-  }
-  let hasStorage = false
-  for (const js of inlineScripts(html)) {
-    try {
-      new Script(js)
-    } catch {
-      return '内联脚本有语法错误，请检查引号、括号和变量声明。'
-    }
-    if (js.includes('localStorage')) hasStorage = true
-  }
-  if (!hasStorage) return '需要用内联 JavaScript 实现真实交互，并使用 localStorage 保存和加载数据。'
-}
-
 async function complete(config, model, messages, signal) {
   const response = await fetch(config.url, {
     method: 'POST',
@@ -172,7 +146,7 @@ function unwrap(text) {
     .trim()
 }
 
-async function generate(config, { prompt, previous, variant, team, recipient }, signal, emit) {
+async function generate(config, { prompt, previous, variant, team, recipient }, signal, emit, draft) {
   const model = variant === 'B' ? config.alternate : config.primary
   const messages = [{ role: 'system', content: buildPrompt(variant) }]
   if (previous) messages.push({ role: 'user', content: '待编辑旧版网页：\n' + previous })
@@ -182,7 +156,7 @@ async function generate(config, { prompt, previous, variant, team, recipient }, 
     signal.throwIfAborted()
     const html = unwrap(
       config.cli
-        ? await config.cli(messages, signal, previous, emit, { team, recipient })
+        ? await config.cli(messages, signal, previous, emit, { team, recipient, ...(draft ? { draft } : {}) })
         : await complete(config, model, messages, signal),
     )
     signal.throwIfAborted()
@@ -194,7 +168,7 @@ async function generate(config, { prompt, previous, variant, team, recipient }, 
     }
     emit({ ...check, status: 'running' })
     const oversized = Buffer.byteLength(html) > MAX_HTML
-    const problem = oversized ? '请精简代码，完整文件不能超过 256 KiB。' : issue(html)
+    const problem = oversized ? '请精简代码，完整文件不能超过 256 KiB。' : pageIssue(html)
     emit({
       ...check,
       status: problem ? 'failed' : 'done',
@@ -269,7 +243,9 @@ async function run(req, res, config, cli, teamAvailable) {
   let stream
   try {
     if (config.cli && req.headers.accept?.toLowerCase() === NDJSON) stream = openStream(res)
-    const result = await generate(config, request, signal, (step) => stream?.({ type: 'step', step }))
+    // A draft is transient, not a step. The eventual result still needs the final checks.
+    const draft = request.team && stream ? (html) => stream({ type: 'draft', html }) : undefined
+    const result = await generate(config, request, signal, (step) => stream?.({ type: 'step', step }), draft)
     if (stream) stream({ type: 'result', ...result })
     else respond(res, 200, result)
   } catch (error) {
@@ -282,7 +258,7 @@ async function run(req, res, config, cli, teamAvailable) {
       error = new RequestError(
         502,
         request.team
-          ? '团队协作未完成，请检查本机 Codex 登录、网络和额度，或切回单人模式。'
+          ? '团队协作未完成，请查看最后一步的详情，检查本机 Codex 登录、网络和额度，或切回单人模式。'
           : 'Codex 生成失败，请检查 CLI 登录、网络和额度。',
       )
     if (!stream) throw error

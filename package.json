@@ -12,7 +12,8 @@
     "test:browser": "node tests/browser.mjs",
     "test:publish": "node tests/publish-browser.mjs",
     "test:studio": "node tests/studio-browser.mjs",
-    "test:team": "node tests/team-browser.mjs"
+    "test:team": "node tests/team-browser.mjs",
+    "test:workspace": "node tests/workspace-browser.mjs"
   },
   "dependencies": {
     "lucide-react": "0.468.0",

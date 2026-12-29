@@ -51,3 +51,31 @@ test('interrupted or rejected writes never count as a saved page', () => {
     assert.doesNotMatch(JSON.stringify(steps), /private/)
   }
 })
+
+test('solo asset reporting listens only for successful recognized page-write metadata', () => {
+  const steps = []
+  const tracker = codexEvents((step) => steps.push(step))
+  const submit = (tool, illustration, status = 'completed') =>
+    tracker.accept({
+      type: 'item.completed',
+      item: {
+        type: 'mcp_tool_call',
+        id: String(steps.length),
+        server: 'forma',
+        tool,
+        status,
+        result: { structured_content: { illustration }, content: ['private'] },
+      },
+    })
+  submit('write_page', 'private')
+  submit('read_page', 'winter-sky.avif')
+  submit('edit_page', 'winter-sky.avif', 'failed')
+  assert.equal(steps.filter((s) => s.kind === 'tool').length, 0)
+  submit('write_page', 'winter-sky.avif')
+  submit('edit_page', 'winter-sky.avif')
+  const art = steps.filter((s) => s.kind === 'tool')
+  assert.equal(art.length, 1)
+  assert.equal(art[0].actor, undefined)
+  assert.equal(art[0].title, '使用内置插画 winter-sky.avif')
+  assert.doesNotMatch(JSON.stringify(steps), /private/)
+})

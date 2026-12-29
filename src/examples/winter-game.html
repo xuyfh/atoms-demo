@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>圣诞奇遇夜</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:#ffffee;font:16px/1.5 ui-rounded,"PingFang SC","Microsoft YaHei",sans-serif;background:#132e5d;overflow:hidden}
+button{font:inherit;font-weight:650;color:inherit;cursor:pointer;border:0;padding:0;background:none;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+button:focus-visible{outline:3px solid #fff2a7;outline-offset:4px;box-shadow:0 0 0 6px #d43b32}
+button:disabled{cursor:default}
+main{isolation:isolate;position:relative;width:100%;height:100vh;height:100svh;overflow:hidden;background:linear-gradient(#15336a 0%,#3e6a9b 61%,#cbebff 76%,#f7faff)}
+.village,.snow,main:after{position:absolute;inset:0;height:100%;width:100%;pointer-events:none}
+.village{z-index:-2;object-fit:cover;object-position:50% 35%;user-select:none}
+@media(min-aspect-ratio:3/2){.village{object-fit:fill}}
+main:after{z-index:-1;content:'';background:linear-gradient(#04184d50,transparent 35%)}
+.snow i{position:absolute;top:-10px;left:var(--x);width:var(--s);height:var(--s);background:#fff;border-radius:100%;box-shadow:0 0 4px #d0ebff;opacity:var(--a);animation:fall var(--t) var(--d) linear infinite}
+@keyframes fall{to{transform:translate3d(6vw,108vh,0)}}
+header{display:flex;flex-direction:column;align-items:center;padding-top:min(4.3vh,44px);text-align:center;pointer-events:none}
+h1{position:relative;isolation:isolate;color:#fff6ca;font-weight:1000;font-size:min(11.7vw,10.5vh,86px);line-height:1.17;letter-spacing:.05em;margin:0;text-shadow:0 .038em #f6c45b;-webkit-text-stroke:.024em #fff8d9}
+h1:before{content:attr(data-title);position:absolute;inset:0;color:#cc2624;z-index:-1;-webkit-text-stroke:.14em #d33129;text-shadow:0 .08em #a11d29,0 .12em #710c20,0 .18em .14em #4c100a8c}
+h1 .stars{position:absolute;top:18%;left:-.59em;width:.36em;height:.58em;background:linear-gradient(#fff8af,#ffbc38);clip-path:polygon(50% 0,61% 38%,100% 50%,61% 62%,50% 100%,39% 62%,0 50%,39% 38%);animation:twinkle 2.8s ease-in-out infinite alternate}
+h1 .stars:last-child{left:auto;right:-.54em;top:38%;animation-delay:-2s}
+@keyframes twinkle{to{transform:scale(.7) rotate(12deg);opacity:.75}}
+header p{margin:min(2vh,19px) 0 0;color:#fffff8;font-size:clamp(13px,2.25vh,19px);letter-spacing:.08em;text-shadow:0 2px 6px #061229,0 1px 2px #102f55;font-weight:650}
+#history{position:absolute;right:clamp(12px,2.4vw,26px);top:clamp(12px,2.6vh,24px);padding:8px 15px;border-radius:40px;display:flex;align-items:center;gap:6px;font-size:14px;background:#12294f70;border:1px solid #e0f4ff8a;backdrop-filter:blur(7px)}
+#history svg{width:17px}
+#history:enabled:hover{background:#374b75}
+.tray{position:absolute;left:50%;transform:translateX(-50%);bottom:max(54px,env(safe-area-inset-bottom));width:min(99vw,96vh,844px);display:flex;align-items:flex-end;justify-content:space-between}
+.gift{position:relative;display:block;border-radius:24px;width:31.25%}
+.gift:nth-child(2){width:34.25%}
+.gift:not(:nth-child(2)){bottom:min(1.8vh,20px)}
+.gift svg{display:block;width:100%;overflow:visible;pointer-events:none}
+.wrap,.lid{transform-origin:50% 78%;transition:transform .22s cubic-bezier(.2,1.4,.41,1)}
+.lid{transform-origin:50% 29%}
+.gift:enabled:focus-visible .wrap{transform:translateY(-6%)}
+@media(hover:hover){
+.gift:enabled:hover .wrap{transform:translateY(-6%) rotate(-3deg)}
+.gift:enabled:hover .lid{transform:translateY(-3%)}
+}
+.gift:enabled:active .wrap{transform:scale(.96)}
+.shine{opacity:0;filter:drop-shadow(0 -14px 9px #ffe078)}
+.opening{z-index:1}
+.opening .wrap{animation:shake .95s ease-out both}
+.opening .lid{animation:open .95s ease-out both}
+.opening .shine{animation:glow .95s ease-out both}
+@keyframes shake{0%,39%,100%{transform:none}8%,24%{transform:rotate(-7deg)}16%,32%{transform:rotate(7deg)}46%{transform:scale(1.08,.9)}64%{transform:scale(1.04,1.13)}}
+@keyframes open{0%,44%{transform:none}71%{transform:translateY(-55%) rotate(20deg)}100%{transform:translateY(-45%) rotate(14deg)}}
+@keyframes glow{0%,45%{opacity:0}60%,100%{opacity:1}}
+.burst{pointer-events:none;position:absolute;top:40%;left:50%;opacity:0}
+.opening .burst{opacity:1}
+.burst:before{content:'';position:absolute;width:min(44vw,330px);aspect-ratio:1;transform:translate(-50%,-50%);background:radial-gradient(closest-side,#fffdeb 0%,#ffe2819e 32%,transparent 93%);animation:glow .95s both}
+.burst i{position:absolute;width:clamp(10px,2vw,23px);aspect-ratio:1;background:var(--color);clip-path:polygon(50% 0,63% 32%,99% 37%,73% 63%,79% 99%,50% 82%,21% 99%,27% 63%,1% 37%,37% 32%)}
+.opening .burst i{animation:fly .55s .45s ease-out both}
+@keyframes fly{from{transform:scale(0)}to{transform:translate(var(--x),var(--y)) rotate(120deg)}}
+@media(max-width:720px){
+header{padding-top:max(55px,7vh)}
+#history{padding:6px 12px;font-size:13px}
+header p{font-size:clamp(13px,3.8vw,16px)}
+}
+@media(max-width:720px) and (max-height:620px){
+header{padding-top:50px}
+h1{font-size:min(11vw,8vh)}
+header p{font-size:12px;margin-top:8px}
+#history{top:10px}
+}
+@media(max-height:510px){
+header{padding-top:12px}
+header p{font-size:12px;margin-top:4px}
+.tray{bottom:32px}
+#history{right:10px;top:8px;font-size:12px;padding:6px}
+}
+dialog{width:min(380px,90vw);border:2px solid #f8cc68;padding:26px 24px 24px;border-radius:28px;max-height:90vh;overflow:auto;color:#4f2218;background:radial-gradient(ellipse at 50% 20%,#fffefa,#fff2d6);text-align:center;box-shadow:inset 0 0 0 5px #fffdf3,0 14px 60px #0717334d}
+dialog[open]{animation:pop .32s cubic-bezier(.22,1.3,.45,1)}
+dialog::backdrop{background:#07132c87;backdrop-filter:blur(6px)}
+@keyframes pop{from{opacity:0;transform:translateY(16px) scale(.9)}}
+h2{font-size:24px;letter-spacing:.05em;color:#ad2b26;margin:0}
+.close{position:absolute;top:15px;right:15px;border-radius:50%;width:32px;height:32px;font:normal 25px/1 sans-serif;color:#7b5843}
+.close:hover{background:#f7e6c7}
+#icon{width:116px;height:116px;margin:13px auto 5px;border-radius:100%;background:radial-gradient(closest-side,#ffd776 5%,#ffdd7c4d 82%,transparent);display:grid;place-items:center}
+#icon svg{width:94px;filter:drop-shadow(0 6px 4px #c66d293d)}
+#award{font-size:27px;font-weight:900;display:block;color:#155445}
+#cheer,#empty{margin:6px 0 0;font-size:15px;color:#88603f}
+#empty{margin:32px 0}
+.action{margin-top:23px;color:white;background:linear-gradient(#ef4c3a,#c52424);border:1px solid #b4201a;padding:11px 20px;box-shadow:0 4px #991d1b,0 7px 16px #c73b283b,inset 0 1px 2px #ffc998;border-radius:60px;width:85%;font-size:17px}
+.action:hover{filter:brightness(1.07)}
+.action:active{transform:translateY(3px);box-shadow:0 1px #991d1b}
+ol{margin:12px 0 0;list-style:none;padding:0;max-height:46vh;overflow:auto;overscroll-behavior:contain}
+li{display:flex;align-items:center;gap:9px;text-align:left;font-size:15px;font-weight:650;padding:9px 0;border-bottom:1px dashed #eacda6}
+li svg{width:36px}
+li time{font-size:12px;color:#95623f;margin-left:auto;font-weight:400;font-variant-numeric:tabular-nums}
+small{display:block;margin-top:8px;color:#896340;font-size:12px}
+@media(max-height:490px){dialog{padding:15px}#icon{width:70px;height:70px}#icon svg{width:60px}h2,#award{font-size:20px}.action{margin-top:12px}}
+@media(max-width:350px){dialog{padding-inline:15px}li{gap:6px;font-size:13px}li time{font-size:11px}}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{transition:none!important;animation:none!important}.opening .lid{transform:translateY(-30%)}}
+</style>
+</head><body>
+<main>
+<img class="village" src="{{WINTER_SKY}}" alt="">
+<div class="snow" aria-hidden="true"></div>
+<header>
+<h1 data-title="圣诞奇遇夜"><i class="stars"></i>圣诞奇遇夜<i class="stars"></i></h1>
+<p>选一份树下的礼物，拆开今夜的惊喜</p>
+</header>
+<button id="history" aria-haspopup="dialog"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8a7.5 7.5 0 1 1 .6 5M3 3v5h5M10 5v5l3 2"/></svg>中奖记录</button>
+<div class="tray" role="group" aria-label="任选一个礼盒">
+<button class="gift" aria-label="打开红金礼盒"><svg viewBox="0 0 210 190" aria-hidden="true"><defs><linearGradient id="ra" x2=".85" y2="1"><stop offset="0%" stop-color="#ff5f55"/><stop offset="50%" stop-color="#eb233a"/><stop offset="100%" stop-color="#c00928"/></linearGradient><linearGradient id="rb" x2=".9" y2="1"><stop offset="0%" stop-color="#c00928"/><stop offset="50%" stop-color="#750c25"/><stop offset="100%" stop-color="#c00928"/></linearGradient><linearGradient id="rc" x2="1" y2=".1"><stop offset="0%" stop-color="#fc9823"/><stop offset="33%" stop-color="#fffbce"/><stop offset="67%" stop-color="#ffda57"/><stop offset="100%" stop-color="#fc9823"/></linearGradient><linearGradient id="rd" x2="1" y2="1"><stop offset="0%" stop-color="#ffda57"/><stop offset="50%" stop-color="#ac4c04"/><stop offset="100%" stop-color="#fc9823"/></linearGradient><linearGradient id="re" x2=".35" y2="1"><stop offset="0%" stop-color="#fffbce"/><stop offset="25%" stop-color="#ffda57"/><stop offset="50%" stop-color="#fc9823"/><stop offset="75%" stop-color="#fffbce"/><stop offset="100%" stop-color="#ffda57"/></linearGradient><linearGradient id="rf" x2="1" y2="1"><stop offset="0%" stop-color="#ff9993"/><stop offset="100%" stop-color="#ff5f55"/></linearGradient><radialGradient id="rs"><stop stop-color="#112964" stop-opacity=".7"/><stop offset="1" stop-color="#1b4670" stop-opacity="0"/></radialGradient></defs><ellipse cx="106" cy="162" rx="103" ry="22" fill="url(#rs)"/><g class="wrap"><g><path fill="url(#ra)" d="M33 73L130 89V170L36 152Z"/><path fill="url(#rb)" d="M130 89L178 68L175 146L130 170Z"/><path fill="#750c25" d="M33 73L83 51L178 68L130 89Z"/><g fill="#fffbce" opacity=".72" transform="matrix(1 .19 0 1 35 80)"><path d="M19 27L22 35L29 38L22 40L19 49L16 40L8 38L16 35ZM9 53h4v4H9ZM71 26h5v5h-5ZM81 48l2 6l6 2l-6 2l-2 5l-2-5l-6-2l6-2Z"/></g><path fill="url(#rc)" d="M71 83L95 87L96 163.6L73 159.2Z"/><path fill="url(#rd)" d="M148 82L162 75L160 154L147 161Z"/><path d="M34 80L130 97L177 74V84L130 111L34 92" opacity=".21"/><path d="M36 92L38 150L129 168V105M73 94L75 159" fill="none" stroke="#fff" opacity=".43"/><g class="shine"><path fill="#fff6b1" d="M37 73Q96 47 176 68L130 88Z"/></g><g class="lid"><path fill="url(#rf)" d="M25 63L76 39L186 56L131 81Z"/><path fill="url(#ra)" d="M25 63L131 81V103L27 85Z"/><path fill="url(#rb)" d="M131 81L186 56L184 78L131 103Z"/><path fill="url(#re)" d="M69 71L120 46L148 50L95 75Z M44 54L60 46L168 64L152 72Z"/><path fill="url(#rc)" d="M69 70L95 75V97L70 92Z"/><path fill="url(#rd)" d="M151 71L166 65L165 87L150 94Z"/><path d="M26 63L131 81L185 56M131 81V102" stroke="#fff" stroke-width="1.7" fill="none" opacity=".6"/><path fill="url(#rd)" d="M103 51Q66 53 47 73L60 72L61 84Q78 62 105 59Q134 61 150 80L153 69L166 71Q140 49 103 51"/><path fill="url(#re)" d="M103 51Q70 47 47 71L60 70L61 80Q78 58 105 57Q134 58 150 77L153 67L166 69Q139 46 103 51"/><path fill="url(#re)" d="M106 54C83 9 55 3 47 23S52 59 106 57C165 55 177 33 161 16S119 25 106 54Z"/><path fill="url(#rd)" d="M99 54C82 37 47 15 51 32Q55 54 99 54M114 52Q161 49 159 24Q154 14 114 52"/><path d="M49 23Q62 0 97 43M116 40Q146 3 158 18" fill="none" stroke="#fffbce" opacity=".85" stroke-width="2.5" stroke-linecap="round"/><path fill="url(#rc)" d="M94 44Q105 38 116 45L115 57Q107 63 95 59Z"/><path d="M112 58Q148 66 123 103" fill="none" stroke="#ffda57" stroke-width="1.6"/><g transform="translate(121 108) rotate(12)"><path fill="#f3af31" stroke="#ffed97" stroke-width="2" d="M0-12L4-5L12-4L6 2L7 10L0 6L-7 10L-6 2L-12-4L-4-5Z"/></g></g></g></g></svg><span class="burst"></span></button>
+<button class="gift" aria-label="打开冰蓝礼盒"><svg viewBox="0 0 210 190" aria-hidden="true"><defs><linearGradient id="ba" x2=".85" y2="1"><stop offset="0%" stop-color="#66e0fa"/><stop offset="50%" stop-color="#269ced"/><stop offset="100%" stop-color="#1764bb"/></linearGradient><linearGradient id="bb" x2=".9" y2="1"><stop offset="0%" stop-color="#1764bb"/><stop offset="50%" stop-color="#0f3279"/><stop offset="100%" stop-color="#1764bb"/></linearGradient><linearGradient id="bc" x2="1" y2=".1"><stop offset="0%" stop-color="#9fc4eb"/><stop offset="33%" stop-color="#ffffff"/><stop offset="67%" stop-color="#d9f6ff"/><stop offset="100%" stop-color="#9fc4eb"/></linearGradient><linearGradient id="bd" x2="1" y2="1"><stop offset="0%" stop-color="#d9f6ff"/><stop offset="50%" stop-color="#4f7fbe"/><stop offset="100%" stop-color="#9fc4eb"/></linearGradient><linearGradient id="be" x2=".35" y2="1"><stop offset="0%" stop-color="#ffffff"/><stop offset="25%" stop-color="#d9f6ff"/><stop offset="50%" stop-color="#9fc4eb"/><stop offset="75%" stop-color="#ffffff"/><stop offset="100%" stop-color="#d9f6ff"/></linearGradient><linearGradient id="bf" x2="1" y2="1"><stop offset="0%" stop-color="#d0fbff"/><stop offset="100%" stop-color="#66e0fa"/></linearGradient><radialGradient id="bs"><stop stop-color="#112964" stop-opacity=".7"/><stop offset="1" stop-color="#1b4670" stop-opacity="0"/></radialGradient></defs><ellipse cx="106" cy="162" rx="103" ry="22" fill="url(#bs)"/><g class="wrap"><g><path fill="url(#ba)" d="M33 73L130 89V170L36 152Z"/><path fill="url(#bb)" d="M130 89L178 68L175 146L130 170Z"/><path fill="#0f3279" d="M33 73L83 51L178 68L130 89Z"/><g fill="#ffffff" opacity=".72" transform="matrix(1 .19 0 1 35 80)"><path fill="none" stroke="white" stroke-width="2" d="M17 28v28M5 35l24 14M5 49l24-14M12 31l5 5l5-5M12 53l5-5l5 5M76 33v22M66 38l20 12M66 50l20-12"/></g><path fill="url(#bc)" d="M71 83L95 87L96 163.6L73 159.2Z"/><path fill="url(#bd)" d="M148 82L162 75L160 154L147 161Z"/><path d="M34 80L130 97L177 74V84L130 111L34 92" opacity=".21"/><path d="M36 92L38 150L129 168V105M73 94L75 159" fill="none" stroke="#fff" opacity=".43"/><g class="shine"><path fill="#fff6b1" d="M37 73Q96 47 176 68L130 88Z"/></g><g class="lid"><path fill="url(#bf)" d="M25 63L76 39L186 56L131 81Z"/><path fill="url(#ba)" d="M25 63L131 81V103L27 85Z"/><path fill="url(#bb)" d="M131 81L186 56L184 78L131 103Z"/><path fill="url(#be)" d="M69 71L120 46L148 50L95 75Z M44 54L60 46L168 64L152 72Z"/><path fill="url(#bc)" d="M69 70L95 75V97L70 92Z"/><path fill="url(#bd)" d="M151 71L166 65L165 87L150 94Z"/><path d="M26 63L131 81L185 56M131 81V102" stroke="#fff" stroke-width="1.7" fill="none" opacity=".6"/><path fill="url(#bd)" d="M103 51Q66 53 47 73L60 72L61 84Q78 62 105 59Q134 61 150 80L153 69L166 71Q140 49 103 51"/><path fill="url(#be)" d="M103 51Q70 47 47 71L60 70L61 80Q78 58 105 57Q134 58 150 77L153 67L166 69Q139 46 103 51"/><path fill="url(#be)" d="M106 54C83 9 55 3 47 23S52 59 106 57C165 55 177 33 161 16S119 25 106 54Z"/><path fill="url(#bd)" d="M99 54C82 37 47 15 51 32Q55 54 99 54M114 52Q161 49 159 24Q154 14 114 52"/><path d="M49 23Q62 0 97 43M116 40Q146 3 158 18" fill="none" stroke="#ffffff" opacity=".85" stroke-width="2.5" stroke-linecap="round"/><path fill="url(#bc)" d="M94 44Q105 38 116 45L115 57Q107 63 95 59Z"/><path d="M112 58Q148 66 123 103" fill="none" stroke="#d9f6ff" stroke-width="1.6"/><g transform="translate(121 108) rotate(12)"><circle r="10" fill="#ffad2f" stroke="#fff2b9" stroke-width="2"/><circle cx="-3" cy="-3" r="3" fill="#fffacc"/></g></g></g></g></svg><span class="burst"></span></button>
+<button class="gift" aria-label="打开松绿礼盒"><svg viewBox="0 0 210 190" aria-hidden="true"><defs><linearGradient id="ga" x2=".85" y2="1"><stop offset="0%" stop-color="#39d991"/><stop offset="50%" stop-color="#00a37a"/><stop offset="100%" stop-color="#00715a"/></linearGradient><linearGradient id="gb" x2=".9" y2="1"><stop offset="0%" stop-color="#00715a"/><stop offset="50%" stop-color="#044538"/><stop offset="100%" stop-color="#00715a"/></linearGradient><linearGradient id="gc" x2="1" y2=".1"><stop offset="0%" stop-color="#d11a2f"/><stop offset="33%" stop-color="#ffe2c2"/><stop offset="67%" stop-color="#ff6c56"/><stop offset="100%" stop-color="#d11a2f"/></linearGradient><linearGradient id="gd" x2="1" y2="1"><stop offset="0%" stop-color="#ff6c56"/><stop offset="50%" stop-color="#860f23"/><stop offset="100%" stop-color="#d11a2f"/></linearGradient><linearGradient id="ge" x2=".35" y2="1"><stop offset="0%" stop-color="#ffe2c2"/><stop offset="25%" stop-color="#ff6c56"/><stop offset="50%" stop-color="#d11a2f"/><stop offset="75%" stop-color="#ffe2c2"/><stop offset="100%" stop-color="#ff6c56"/></linearGradient><linearGradient id="gf" x2="1" y2="1"><stop offset="0%" stop-color="#98ffbf"/><stop offset="100%" stop-color="#39d991"/></linearGradient><radialGradient id="gs"><stop stop-color="#112964" stop-opacity=".7"/><stop offset="1" stop-color="#1b4670" stop-opacity="0"/></radialGradient></defs><ellipse cx="106" cy="162" rx="103" ry="22" fill="url(#gs)"/><g class="wrap"><g transform="translate(210 0) scale(-1 1)"><path fill="url(#ga)" d="M33 73L130 89V170L36 152Z"/><path fill="url(#gb)" d="M130 89L178 68L175 146L130 170Z"/><path fill="#044538" d="M33 73L83 51L178 68L130 89Z"/><g fill="#ffe2c2" opacity=".72" transform="matrix(1 .19 0 1 35 80)"><path d="M9 42l3 4l-3 4l-3-4ZM9 22h3v3h-3Z"/><path d="M18 31l3 4l-3 4l-3-4ZM18 51h3v3h-3Z"/><path d="M28 42l3 4l-3 4l-3-4ZM28 22h3v3h-3Z"/><path d="M67 31l3 4l-3 4l-3-4ZM67 51h3v3h-3Z"/><path d="M77 42l3 4l-3 4l-3-4ZM77 22h3v3h-3Z"/><path d="M87 31l3 4l-3 4l-3-4ZM87 51h3v3h-3Z"/></g><path fill="url(#gc)" d="M71 83L95 87L96 163.6L73 159.2Z"/><path fill="url(#gd)" d="M148 82L162 75L160 154L147 161Z"/><path d="M34 80L130 97L177 74V84L130 111L34 92" opacity=".21"/><path d="M36 92L38 150L129 168V105M73 94L75 159" fill="none" stroke="#fff" opacity=".43"/><g class="shine"><path fill="#fff6b1" d="M37 73Q96 47 176 68L130 88Z"/></g><g class="lid"><path fill="url(#gf)" d="M25 63L76 39L186 56L131 81Z"/><path fill="url(#ga)" d="M25 63L131 81V103L27 85Z"/><path fill="url(#gb)" d="M131 81L186 56L184 78L131 103Z"/><path fill="url(#ge)" d="M69 71L120 46L148 50L95 75Z M44 54L60 46L168 64L152 72Z"/><path fill="url(#gc)" d="M69 70L95 75V97L70 92Z"/><path fill="url(#gd)" d="M151 71L166 65L165 87L150 94Z"/><path d="M26 63L131 81L185 56M131 81V102" stroke="#fff" stroke-width="1.7" fill="none" opacity=".6"/><path fill="url(#gd)" d="M103 51Q66 53 47 73L60 72L61 84Q78 62 105 59Q134 61 150 80L153 69L166 71Q140 49 103 51"/><path fill="url(#ge)" d="M103 51Q70 47 47 71L60 70L61 80Q78 58 105 57Q134 58 150 77L153 67L166 69Q139 46 103 51"/><path fill="url(#ge)" d="M106 54C83 9 55 3 47 23S52 59 106 57C165 55 177 33 161 16S119 25 106 54Z"/><path fill="url(#gd)" d="M99 54C82 37 47 15 51 32Q55 54 99 54M114 52Q161 49 159 24Q154 14 114 52"/><path d="M49 23Q62 0 97 43M116 40Q146 3 158 18" fill="none" stroke="#ffe2c2" opacity=".85" stroke-width="2.5" stroke-linecap="round"/><path fill="url(#gc)" d="M94 44Q105 38 116 45L115 57Q107 63 95 59Z"/><path d="M112 58Q148 66 123 103" fill="none" stroke="#ff6c56" stroke-width="1.6"/><g transform="translate(121 108) rotate(12)"><path fill="#ef3744" stroke="#ffdb6d" stroke-width="2" d="M0 10C-23-4-5-15 0-7C6-16 22-4 0 10"/></g></g></g></g></svg><span class="burst"></span></button>
+</div></main>
+<dialog id="result" aria-labelledby="congrats award" aria-describedby="cheer">
+<button class="close" aria-label="关闭">×</button>
+<h2 id="congrats">恭喜抽中</h2>
+<div id="icon" aria-hidden="true"></div>
+<strong id="award"></strong>
+<p id="cheer"></p>
+<button class="action" id="again" autofocus>再抽一次</button>
+<small>虚拟礼物，送你一份节日好心情</small>
+</dialog>
+<dialog id="records" aria-labelledby="list-title">
+<button class="close" aria-label="关闭">×</button>
+<h2 id="list-title">中奖记录</h2>
+<p id="empty">树下的第一份惊喜还在等你。</p>
+<ol></ol>
+<small id="note"></small>
+<button class="action" autofocus>回到树下</button>
+</dialog>
+<script>
+const byId=id=>document.getElementById(id)
+const gifts=[...document.querySelectorAll('.gift')]
+const ledger=byId('records'), result=byId('result'), historyButton=byId('history')
+const prizes=[
+ ['许愿星','愿你悄悄许下的心愿，都有回音。','<path fill="#ffc13f" stroke="#e87d22" stroke-width="4" stroke-linejoin="round" d="M50 6L63 32L93 37L71 59L76 89L50 75L24 89L29 59L7 37L37 32Z"/><path fill="#ffe484" d="M50 10V52L12 39L39 35Z"/><path d="M39 47v6m22-6v6m-16 5q5 7 10 0" stroke="#864721" stroke-width="4" stroke-linecap="round" fill="none"/>'],
+ ['红莓铃铛','叮当一声，把好运送到你身边。','<circle cx="50" cy="80" r="10" fill="#b34b20"/><path fill="#ffba27" stroke="#d4731e" stroke-width="3" d="M15 78C28 68 18 25 50 25S72 68 85 78Z"/><path d="M16 75H84M36 57L38 45" stroke="#fff296" stroke-width="7" stroke-linecap="round"/><path fill="#08875f" d="M50 28Q23 11 16 19Q24 40 50 28Q72 44 86 13Q61 9 50 28"/><circle fill="#c22d2b" cx="45" cy="25" r="9"/><circle fill="#f65144" cx="56" cy="20" r="8"/>'],
+ ['初雪精灵','把今天的快乐，滚成大大的雪球。','<g fill="white" stroke="#8ec4e4" stroke-width="2"><ellipse cx="50" cy="69" rx="31" ry="23"/><circle cx="50" cy="36" r="22"/></g><path fill="#e1343b" d="M21 27Q30 4 53 10L79 20L75 30ZM25 48Q54 57 76 48L78 59L65 62L76 79L63 85L55 62L22 59Z"/><circle cx="80" cy="20" r="9" fill="white"/><path d="M49 37L64 41L49 44" fill="#fb8014"/><path d="M40 36h1m17 0h1M48 70v1m0 9v1" stroke="#2f3954" stroke-width="5" stroke-linecap="round"/>'],
+ ['薄荷糖杖','给平凡的日子，添一点清甜。','<path d="M29 83L55 27C67 5 95 25 78 42" stroke="#e13339" stroke-width="19" stroke-linecap="round" fill="none"/><path d="M29 83L55 27C67 5 95 25 78 42" stroke="#fff" stroke-width="19" fill="none" stroke-dasharray="9 10"/><path d="M30 76L55 24Q63 12 72 17" stroke="white" stroke-width="4" opacity=".5" fill="none"/><path d="M44 51Q12 17 18 50L41 54L56 71Q82 47 44 51" fill="#00865a"/><circle cx="44" cy="53" r="7" fill="#ffbf25"/>'],
+ ['暖心可可','捧一杯温热的甜，慢慢享受今晚。','<path d="M70 38Q105 37 85 64L69 71" stroke="#a62631" stroke-width="9" fill="none"/><path d="M15 33H76L71 76Q46 98 20 76Z" fill="#d92f32"/><ellipse cx="45" cy="33" rx="29" ry="8" stroke="#fff3be" stroke-width="4" fill="#844528"/><path d="M45 69Q25 53 37 50Q43 48 45 54Q51 44 58 53Q62 57 45 69M24 27Q21 14 35 14Q46 0 57 18Q72 17 65 31Q43 39 24 27" fill="#fff9e0"/>'],
+ ['松枝花环','把美好的瞬间，串成一整年的好运。','<circle cx="50" cy="50" r="32" fill="none" stroke="#167451" stroke-width="21"/><circle cx="50" cy="50" r="34" fill="none" stroke="#32aa69" stroke-width="15" stroke-dasharray="6 7"/><g fill="#ffcc47"><circle cx="26" cy="28" r="6"/><circle cx="77" cy="34" r="7"/><circle cx="24" cy="65" r="5"/><circle cx="80" cy="60" r="5"/></g><path fill="#da272c" d="M50 77Q13 49 28 89L46 81L37 95L50 91L60 97L54 80L73 90Q85 48 50 77"/><circle cx="50" cy="78" r="8" fill="#f64e46"/>']
+]
+function prizeIcon(i) {
+ return '<svg aria-hidden="true" viewBox="0 0 100 100">'+prizes[i][2]+'</svg>'
+}
+const key='winter-night:v1'
+let log=[],saved=true,selected=null
+try {
+ const rows=JSON.parse(localStorage.getItem(key)||'[]')
+ if(Array.isArray(rows))log=rows.filter(p=>p&&Number.isInteger(p.gift)&&prizes[p.gift]&&Number.isFinite(p.time)&&Number.isFinite(new Date(p.time).valueOf())).slice(0,50)
+}catch{saved=false}
+
+function reveal(){
+ const id=Math.floor(Math.random()*prizes.length)
+ log.unshift({gift:id,time:Date.now()})
+ log=log.slice(0,50)
+ try{localStorage.setItem(key,JSON.stringify(log));saved=true}catch{saved=false}
+ byId('award').textContent=prizes[id][0]
+ byId('cheer').textContent=prizes[id][1]
+ byId('icon').innerHTML=prizeIcon(id)
+ result.showModal()
+}
+const reduced=matchMedia('(prefers-reduced-motion: reduce)')
+for(const gift of gifts){
+ const burst=gift.querySelector('.burst')
+ for(let i=0;i<13;i++){
+  const star=document.createElement('i')
+  const angle=(i-6)*.25, length=4+Math.random()*8
+  star.style.cssText='--x:'+Math.sin(angle)*length+'em;--y:'+(-Math.cos(angle)*length)+'em;--color:'+(i%2?'#fffbd9':'#ffd23e')
+  burst.append(star)
+ }
+ gift.addEventListener('click',()=>{
+  if(selected)return
+  selected=gift
+  gifts.forEach(b=>b.disabled=true)
+  historyButton.disabled=true
+  gift.classList.add('opening')
+  setTimeout(reveal,reduced.matches?0:960)
+ })
+}
+result.addEventListener('close',()=>{
+ selected.classList.remove('opening')
+ gifts.forEach(b=>b.disabled=false)
+ historyButton.disabled=false
+ selected.focus({preventScroll:true})
+ selected=null
+})
+const date=new Intl.DateTimeFormat('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'})
+historyButton.onclick=()=>{
+ const list=ledger.querySelector('ol')
+ list.replaceChildren()
+ for(const item of log){
+  const row=document.createElement('li')
+  row.innerHTML=prizeIcon(item.gift)+prizes[item.gift][0]+'<time>'+date.format(item.time)+'</time>'
+  list.append(row)
+ }
+ byId('empty').hidden=!!log.length
+ byId('note').textContent=saved?'本机保留最近 50 次的虚拟礼物':'记录暂未保存，刷新后可能丢失'
+ ledger.showModal()
+ list.scrollTop=0
+}
+for(const modal of [ledger,result]){
+ modal.querySelectorAll('button').forEach(button=>button.onclick=()=>modal.close())
+ modal.onclick=event=>{
+  if(event.target!==modal)return
+  const r=modal.getBoundingClientRect()
+  if(event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom)modal.close()
+ }
+}
+const snow=document.querySelector('.snow')
+for(let i=0;i<64;i++){
+ const flake=document.createElement('i')
+ const t=6+Math.random()*13
+ flake.style.cssText='--x:'+(Math.random()*106-6)+'%;--s:'+(1+Math.random()*4)+'px;--a:'+(Math.random()*.6+.3)+';--t:'+t+'s;--d:'+(-Math.random()*t)+'s'
+ snow.append(flake)
+}
+</script></body></html>

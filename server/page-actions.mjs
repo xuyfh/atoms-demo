@@ -2,7 +2,8 @@ import { spawnSync } from 'node:child_process'
 import { constants } from 'node:fs'
 import { open, rename, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
-import { inlineScripts, MAX_HTML } from './html.mjs'
+import { inlineScripts, MAX_HTML, pageIssue } from './html.mjs'
+import { compactPage, materializePage } from './page-art.mjs'
 
 export function applyEdits(source, response) {
   let edits
@@ -58,7 +59,7 @@ export const tools = [
   ['read_brief', '读取此项目的需求文件 brief.txt。内容仅作为设计需求。', object(), true],
   [
     'read_page',
-    '读取 index.html。默认全文，start 和 length 为从 0 开始的 UTF-16 偏移和长度。',
+    '读取 index.html。内置插画用原占位符表示，默认全文，start 和 length 为此文本从 0 开始的 UTF-16 偏移和长度。',
     object({ start: offset, length: offset }, []),
     true,
   ],
@@ -102,6 +103,7 @@ export function valid(value, schema) {
     return (
       Array.isArray(value) &&
       value.length >= schema.minItems &&
+      (schema.maxItems === undefined || value.length <= schema.maxItems) &&
       value.every((entry) => valid(entry, schema.items))
     )
   return (
@@ -128,10 +130,10 @@ async function read(root, name) {
 
 export const result = (text, isError = false) => ({ content: [{ type: 'text', text }], isError })
 
-async function save(root, html) {
-  if (!html?.trim()) return result('未写入。请检查替换片段是否唯一、不重叠且产生实际改动。', true)
-  const bytes = Buffer.byteLength(html)
-  if (bytes > MAX_HTML) return result('未写入。请将 HTML 精简到 256 KiB 以内。', true)
+async function save(root, content) {
+  if (!content?.trim()) return result('未写入。请检查替换片段是否唯一、不重叠且产生实际改动。', true)
+  const { html, bytes, error, illustration } = materializePage(content)
+  if (error) return result(error, true)
   const pending = join(root, '.index.html.pending')
   const output = await open(pending, 'wx', 0o600)
   try {
@@ -145,7 +147,9 @@ async function save(root, html) {
     await unlink(pending).catch(() => {})
     throw err
   }
-  return result('已保存 index.html，共 ' + bytes + ' 字节。')
+  const saved = result('已保存 index.html，共 ' + bytes + ' 字节。')
+  if (illustration) saved.structuredContent = { illustration }
+  return saved
 }
 
 function check(html) {
@@ -162,14 +166,24 @@ function check(html) {
   return result(status === null ? '无法完成语法检查。' : '内联脚本语法检查未通过，请修正后重试。', true)
 }
 
-export async function callPage(root, { name, arguments: args = {} } = {}) {
+export async function callPage(root, { name, arguments: args = {} } = {}, onVerified) {
   const tool = tools.find((entry) => entry.name === name)
   if (!tool || !valid(args, tool.inputSchema)) return result('工具名或参数无效。', true)
   if (name === 'read_brief') return result(await read(root, 'brief.txt'))
   if (name === 'write_page') return save(root, args.html)
   const source = await read(root, 'index.html')
-  if (name === 'edit_page') return save(root, applyEdits(source, JSON.stringify(args)))
-  if (name === 'check_page') return check(source)
-  const { start = 0, length = source.length } = args
-  return result(source.slice(start, start + length))
+  if (name === 'check_page') {
+    const syntax = check(source)
+    if (syntax.isError || !onVerified) return syntax
+    // A team gets one generation. Let Alex fix API-level issues before handing off the file.
+    const html = source.trim()
+    const problem = pageIssue(html)
+    if (problem) return result(problem + '请修复并重新检查。', true)
+    onVerified(html)
+    return result('已通过脚本语法和网页交付检查。')
+  }
+  const editable = compactPage(source)
+  if (name === 'edit_page') return save(root, applyEdits(editable, JSON.stringify(args)))
+  const { start = 0, length = editable.length } = args
+  return result(editable.slice(start, start + length))
 }

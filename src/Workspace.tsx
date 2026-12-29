@@ -13,7 +13,6 @@ import {
   FolderOpen,
   Ellipsis,
   NotebookPen,
-  SquareTerminal,
   House,
   ChevronDown,
   SquareArrowOutUpRight,
@@ -22,18 +21,29 @@ import {
   Palette,
   PanelBottom,
   ChevronsRight,
+  List,
 } from 'lucide-react'
 import { Preview } from './Preview'
+import {
+  BuildFiles,
+  TaskPlanner,
+  Terminal,
+  designText,
+  hasRunView,
+  runViews,
+  type RunView,
+} from './BuildWorkspace'
 import { Menu } from './Menu'
-import type { Project, AppFile } from './model'
+import type { Project, AppFile, Run } from './model'
 import type { PanelView } from './Panels'
 import type { DesignMode, DesignTarget } from './design'
 import { publish } from './publish'
 
 const Panels = lazy(() => import('./Panels').then((m) => ({ default: m.Panels })))
-export type View = 'preview' | 'compare' | PanelView
+export type View = 'preview' | 'compare' | PanelView | RunView
 type Props = {
   project: Project
+  plannerRun?: Run
   view: View
   setView: (v: View) => void
   choose: (i: number) => void
@@ -108,6 +118,7 @@ async function openTab(file: AppFile, warn: Props['warn']) {
 
 export function Workspace({
   project,
+  plannerRun,
   view,
   setView,
   choose,
@@ -132,10 +143,12 @@ export function Workspace({
   const [jump, navigate] = useState<{ index: number }>()
   const rev = project.versions[project.active]
   const file = rev.files[rev.chosen]
+  const run = rev.runs?.find((item) => item.variant === file.opts.variant)
   const comparing = view === 'compare' && rev.files.length > 1
   const viewport = view === 'preview'
   const phone = mobile ? '桌面预览' : '手机预览'
-  const more = view === 'logs' ? '执行记录' : view === 'notes' ? '笔记本' : ''
+  const more =
+    view === 'logs' ? '执行记录' : view === 'notes' ? '笔记本' : runViews.find(([id]) => id === view)?.[1]
   function refresh() {
     load((n) => n + 1)
     navigate(undefined)
@@ -153,6 +166,30 @@ export function Workspace({
       onEdit={viewport ? edit : undefined}
     />
   )
+  function panel(view: PanelView | RunView) {
+    if (view === 'planner') {
+      const selected = plannerRun ?? run
+      return selected ? (
+        <TaskPlanner key={selected.started + selected.variant} run={selected} />
+      ) : (
+        <div className="opening">当前版本没有任务记录</div>
+      )
+    }
+    if (view === 'terminal') return <Terminal run={run} />
+    const content = (
+      <Suspense fallback={<div className="opening">正在打开…</div>}>
+        <Panels {...{ view, project, file, showHistory, share, edit, warn, busy }} />
+      </Suspense>
+    )
+    const text = view === 'code' ? designText(run) : undefined
+    return text ? (
+      <BuildFiles key={file.id} design={text} file={file}>
+        {content}
+      </BuildFiles>
+    ) : (
+      content
+    )
+  }
   return (
     <section className={'workspace ' + (fullscreen ? 'fullscreen' : '')}>
       <div className="toolbar">
@@ -186,8 +223,18 @@ export function Workspace({
               </>
             }
           >
+            {runViews.map(
+              ([id, label, Icon]) =>
+                hasRunView(run, id) && (
+                  <button key={id} onClick={() => setView(id)}>
+                    <Icon />
+                    {label}
+                    {view === id && <Check />}
+                  </button>
+                ),
+            )}
             <button onClick={() => setView('logs')}>
-              <SquareTerminal />
+              <List />
               执行记录
             </button>
             <button onClick={() => setView('notes')}>
@@ -294,9 +341,7 @@ export function Workspace({
                 {!busy && bar && <DesignBar design={design} switchDesign={switchDesign} />}
               </>
             ) : (
-              <Suspense fallback={<div className="opening">正在打开…</div>}>
-                <Panels {...{ view, project, file, showHistory, share, edit, warn, busy }} />
-              </Suspense>
+              panel(view)
             )}
           </div>
         )}

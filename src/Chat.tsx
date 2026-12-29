@@ -5,6 +5,7 @@ import {
   Copy,
   House,
   Coffee,
+  Gift,
   Folders,
   UsersRound,
   Check,
@@ -34,9 +35,27 @@ import { TeamMenu, TeamPicker, TeamStrip, type TeamControls } from './TeamPicker
 import { isActor, members, type Actor } from './team'
 import { Plan, shouldClarify } from './Plan'
 import type { DesignMode, DesignTarget } from './design'
-import { current, kinds, ideas, labels, type Attempt, type Project, type Revision, type Mode } from './model'
+import {
+  current,
+  kinds,
+  ideas,
+  labels,
+  type Attempt,
+  type Project,
+  type Revision,
+  type Run,
+  type Mode,
+} from './model'
 const Themes = lazy(() => import('./Themes').then((m) => ({ default: m.Themes })))
 interface Props extends TeamControls {
+  replaying: boolean
+  onPlayback: (run?: Run) => void
+  showPlan: (run: Run) => void
+  queue: string[]
+  paused: string[]
+  winterExample: () => void
+  enqueue: (text: string) => void
+  dequeue: (index: number, isPaused: boolean) => void
   project: Project
   open: (i: number) => void
   clone: (i: number) => void
@@ -133,6 +152,8 @@ function Prompt({
 }
 function Message({
   rev,
+  onPlayback,
+  showPlan,
   trackScroll,
   index,
   onOpen,
@@ -141,6 +162,8 @@ function Message({
   busy,
 }: {
   rev: Revision
+  onPlayback?: Props['onPlayback']
+  showPlan?: Props['showPlan']
   trackScroll: () => void
   index: number
   onOpen: () => void
@@ -149,6 +172,10 @@ function Message({
   busy: boolean
 }) {
   const file = rev.files[rev.chosen]
+  const run = rev.runs?.find((r) => r.variant === file.opts.variant)
+  const hasTeam = run?.steps.some((s) => s.actor)
+  const delivered = run?.steps.some((s) => s.handoff && s.actor === 'mike')
+
   return (
     <article data-current={active}>
       <Prompt text={rev.prompt} originalRequest={rev.originalRequest} recipient={rev.recipient} />
@@ -160,7 +187,10 @@ function Message({
           live={false}
           onResize={trackScroll}
           recorded={rev.recorded && !busy}
-          initiallyOpen={active && rev.recorded}
+          initiallyOpen={active && (rev.recorded || hasTeam)}
+          onPlan={showPlan}
+          onSelectRecording={active ? undefined : onOpen}
+          onPlayback={onPlayback}
         />
       ) : (
         <div className="byline">
@@ -168,19 +198,26 @@ function Message({
           Forma <small>{file.model}</small>
         </div>
       )}
-      <p>{rev.summary}</p>
-      <div className="revision">
+      {!delivered && <p>{rev.summary}</p>}
+      <div className="revision" data-team={hasTeam}>
         <button className="artifact" onClick={onOpen} disabled={busy}>
           <span className="file-icon">
             <FileCode2 />
           </span>
           <span>
             <b>
-              版本 {index + 1} · {file.title}
+              版本 {index + 1}
+              {!hasTeam && ' · ' + file.title}
             </b>
             <small>
-              v{index + 1} {rev.files.length > 1 ? ' · 2 个方案' : ' · index.html'}
-              {active ? ' · 当前版本' : ''}
+              {hasTeam ? (
+                rev.originalRequest || rev.prompt
+              ) : (
+                <>
+                  v{index + 1} {rev.files.length > 1 ? ' · 2 个方案' : ' · index.html'}
+                  {active ? ' · 当前版本' : ''}
+                </>
+              )}
             </small>
           </span>
         </button>
@@ -208,6 +245,14 @@ function Message({
 }
 export function Chat({
   project,
+  replaying,
+  onPlayback,
+  showPlan,
+  queue,
+  paused,
+  winterExample,
+  enqueue,
+  dequeue,
   brief,
   setBrief,
   projects,
@@ -274,6 +319,7 @@ export function Chat({
       box.current?.focus()
     },
   }
+  const queueing = busy && controls.team
   const usage = controls.team
     ? (dual ? '两支团队 · ' : '') + '额外使用本机额度'
     : mode === 'codex'
@@ -299,7 +345,11 @@ export function Chat({
     }
   }
   function submit() {
-    if (!input.trim() || busy || brief) return
+    if (!input.trim() || brief) return
+    if (busy) {
+      if (queueing) enqueue(input.trim())
+      return
+    }
     if (theme) closeThemes()
     const text = target ? input.trim() + '\n目标元素（仅供定位）' + JSON.stringify(target) : input.trim()
     if (text.length > 4000) return warn('选择的元素也会占用字数，请缩短需求。')
@@ -368,23 +418,34 @@ export function Chat({
     t.style.height = 'auto'
     t.style.height = Math.min(150, t.scrollHeight) + 'px'
   }, [input, brief])
-  const suggestions = [
-    ...(mode !== 'local' && file
+  const drawing = project.versions.some((v) => /抽奖|礼盒|抽取奖品/.test(v.originalRequest || v.prompt))
+  const suggestions =
+    drawing && mode !== 'local'
       ? [
-          project.example === 'coffee'
-            ? { name: '保存冲煮记录', text: '增加冲煮记录，保存当前配方和日期，可再次载入或删除。' }
-            : file.kind === 'travel'
-              ? { name: '添加每日预算', text: '为每一天增加预算和可编辑的花费，合计并提示超支。' }
-              : { name: '优化手机体验', text: '优化手机布局和触控范围，保留桌面视觉与已有功能。' },
+          { name: '添加中奖统计', text: '添加按奖品分类的中奖记录统计，保留原有记录和抽奖方式。' },
+          {
+            name: '添加音效与静音开关',
+            text: '用本机合成的短提示音为开奖增加反馈，提供静音开关并记住选择。',
+          },
+          { name: '添加分享战绩海报', text: '在中奖结果中增加生成战绩海报的功能，允许预览和保存本地图片。' },
         ]
-      : []),
-    {
-      name: file?.opts.dark ? '浅色模式' : '深色模式',
-      text: file?.opts.dark ? '改成浅色模式' : '改成深色模式',
-    },
-    { name: '换个布局', text: '换个布局，保留现有内容' },
-    { name: '调整配色', text: file?.opts.accent === '#8152d9' ? '主题色改为蓝色' : '主题色改为紫色' },
-  ]
+      : [
+          ...(mode !== 'local' && file
+            ? [
+                project.example === 'coffee'
+                  ? { name: '保存冲煮记录', text: '增加冲煮记录，保存当前配方和日期，可再次载入或删除。' }
+                  : file.kind === 'travel'
+                    ? { name: '添加每日预算', text: '为每一天增加预算和可编辑的花费，合计并提示超支。' }
+                    : { name: '优化手机体验', text: '优化手机布局和触控范围，保留桌面视觉与已有功能。' },
+              ]
+            : []),
+          {
+            name: file?.opts.dark ? '浅色模式' : '深色模式',
+            text: file?.opts.dark ? '改成浅色模式' : '改成深色模式',
+          },
+          { name: '换个布局', text: '换个布局，保留现有内容' },
+          { name: '调整配色', text: file?.opts.accent === '#8152d9' ? '主题色改为蓝色' : '主题色改为紫色' },
+        ]
   const steps = file
     ? ([
         ['创建项目', true],
@@ -394,7 +455,10 @@ export function Chat({
       ] as const)
     : []
   return (
-    <aside className={'chat' + (landing ? ' landing' : !file ? ' centered' : '')}>
+    <aside
+      className={'chat' + (landing ? ' landing' : !file && !queueing ? ' centered' : '')}
+      data-replaying={replaying}
+    >
       {landing && (
         <>
           <nav className="recents" aria-label="最近项目">
@@ -413,6 +477,10 @@ export function Chat({
             <button onClick={teamExample}>
               <UsersRound />
               团队协作实例
+            </button>
+            <button onClick={winterExample}>
+              <Gift />
+              圣诞抽奖实例
             </button>
             <button onClick={configure}>
               <SlidersHorizontal />
@@ -437,7 +505,7 @@ export function Chat({
           <Themes key={file.id} file={file} close={closeThemes} preview={preview} apply={edit} />
         </Suspense>
       )}
-      {file && !theme && tasks !== 'closed' && (
+      {file && !theme && !replaying && !queueing && tasks !== 'closed' && (
         <div className={'tasks ' + tasks}>
           <div>
             <button
@@ -484,9 +552,11 @@ export function Chat({
               year: 'numeric',
             })}
           </div>
-          {project.versions.map((v, i) => (
+          {project.versions.slice(0, replaying ? project.active + 1 : undefined).map((v, i) => (
             <Message
               rev={v}
+              onPlayback={project.active === i && !busy ? onPlayback : undefined}
+              showPlan={!busy ? showPlan : undefined}
               trackScroll={trackScroll}
               key={v.id}
               index={i}
@@ -518,7 +588,7 @@ export function Chat({
               />
             </article>
           )}
-          {pending && !brief && (
+          {pending && !brief && !replaying && (
             <article key={pending.id}>
               <Prompt
                 text={pending.prompt}
@@ -529,6 +599,7 @@ export function Chat({
                 runs={pending.runs}
                 model={model}
                 live={busy}
+                onPlan={busy || file ? showPlan : undefined}
                 initiallyOpen
                 onResize={followProgress}
               />
@@ -541,7 +612,7 @@ export function Chat({
           </button>
         )}
       </div>
-      <div className="compose">
+      <div className="compose" hidden={replaying}>
         {brief && (
           <div className="plan-mode">
             {controls.team && <TeamStrip {...controls} />}
@@ -565,12 +636,20 @@ export function Chat({
                 </button>
               </div>
             )}
-            {file && !busy && project.active !== project.versions.length - 1 && (
-              <button className="restore-info" onClick={showHistory}>
-                <Check />
-                正在编辑 v{project.active + 1}，修改将另存为新版本
+            {project.example === 'christmas' && !busy && !theme && project.active < 2 && (
+              <button className="restore-info" onClick={() => open(project.active === 1 ? 0 : 1)}>
+                <Gift /> {project.active === 1 ? '查看第一版团队回放' : '试玩三色礼盒精修版'}
               </button>
             )}
+            {file &&
+              !busy &&
+              project.active !== project.versions.length - 1 &&
+              !(recorded && mode === 'local') && (
+                <button className="restore-info" onClick={showHistory}>
+                  <Check />
+                  正在编辑 v{project.active + 1}，修改将另存为新版本
+                </button>
+              )}
             {!theme &&
               (file && !file.kind && mode === 'local' && !busy ? (
                 <div className="suggest">
@@ -598,7 +677,35 @@ export function Chat({
                   </div>
                 )
               ))}
-            <div className="input-card">
+            {[paused, queue].map(
+              (items, group) =>
+                items.length > 0 && (
+                  <div className="queued-list" key={group}>
+                    <small>{group === 1 ? '将按顺序执行 · 继续使用本机额度' : '已暂停 · 点击取回草稿'}</small>
+                    {items.map((text, i) => (
+                      <div className="queued-message" key={i}>
+                        <span>{i + 1}</span>
+                        <button
+                          title={text}
+                          disabled={busy}
+                          onClick={() => {
+                            if (input.length + text.length + Number(!!input) > 4000)
+                              return warn('请先清空当前输入再取回。')
+                            fill([input, text].filter(Boolean).join('\n'))
+                            dequeue(i, group === 0)
+                          }}
+                        >
+                          {text}
+                        </button>
+                        <button aria-label="移出队列" onClick={() => dequeue(i, group === 0)}>
+                          <X />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                ),
+            )}
+            <div className={'input-card' + (queueing ? ' in-progress' : '')}>
               <div className="model-row">
                 <button
                   className="model"
@@ -630,23 +737,26 @@ export function Chat({
                   field={box}
                   input={input}
                   busy={busy}
+                  queueing={queueing}
                   update={(text) => {
                     clear()
                     change(text)
                   }}
                   submit={submit}
                   placeholder={
-                    target
-                      ? '描述对所选元素的修改…'
-                      : planning
-                        ? '描述想法，先确认计划再构建…'
-                        : controls.team
-                          ? '描述想法，输入 @ 指定成员…'
-                          : file
-                            ? '让智能体实现你的想法…'
-                            : mode === 'local'
-                              ? '描述你的想法，或从下方的本地示例开始…'
-                              : '输入想法，描述希望用户能做的事…'
+                    queueing
+                      ? '按 Return 将消息加入队列'
+                      : target
+                        ? '描述对所选元素的修改…'
+                        : planning
+                          ? '描述想法，先确认计划再构建…'
+                          : controls.team
+                            ? '让智能体团队实现你的想法，输入 @ 指定成员…'
+                            : file
+                              ? '让智能体实现你的想法…'
+                              : mode === 'local'
+                                ? '描述你的想法，或从下方的本地示例开始…'
+                                : '输入想法，描述希望用户能做的事…'
                   }
                 />
                 <div className="actions">
@@ -712,6 +822,11 @@ export function Chat({
                     <Columns2 />
                     双方案
                   </button>
+                  {queueing && input.trim() && (
+                    <button className="queue-add" onClick={submit} aria-label="加入队列">
+                      加入队列
+                    </button>
+                  )}
                   {busy ? (
                     <button className="send" aria-label="停止生成" onClick={cancel}>
                       <Square size={14} fill="currentColor" />

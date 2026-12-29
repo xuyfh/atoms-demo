@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   ChevronDown,
@@ -13,10 +13,21 @@ import {
   Coffee,
   Share2,
 } from 'lucide-react'
-import { current, blank, uid, type Project, type AppFile, type Attempt, type Run, labels } from './model'
+import {
+  current,
+  blank,
+  uid,
+  type Project,
+  type AppFile,
+  type Attempt,
+  type Variant,
+  type Run,
+  labels,
+} from './model'
 import { finish, newRun, updateStep } from './runs'
 import { config, defaults, generate, offline, seed, type Service } from './engine'
 import { loadProjects, saveProject, removeProject, inheritState } from './store'
+import { BuildWorkspace } from './BuildWorkspace'
 import { Workspace, type View } from './Workspace'
 import { Chat } from './Chat'
 import { Settings, HistoryList, Projects, Dialog } from './Dialogs'
@@ -27,6 +38,11 @@ import './style.css'
 import { PublishDialog } from './PublishDialog'
 import type { DesignTarget, DesignMode } from './design'
 import './studio.css'
+
+async function loadWinter(projects: Project[] = [], recorded = false) {
+  const { winterExample } = await import('./examples/winter')
+  return winterExample(projects, recorded)
+}
 
 type Modal = 'projects' | 'settings' | 'history' | 'export' | 'publish' | 'share' | null
 const lastKey = 'forma:open'
@@ -92,6 +108,27 @@ function App() {
   const [dual, setDual] = useState(false)
   const [attempt, setAttempt] = useState<Attempt>()
   const busy = !!attempt
+  const [follow, setFollow] = useState(true)
+  const [planRequest, requestPlan] = useState<{ variant: Variant }>()
+  const [plannerRun, setPlannerRun] = useState<Run>()
+  const [playback, setPlayback] = useState<Run>()
+  const onPlayback = useCallback((run?: Run) => {
+    setPlayback(run)
+    if (!run) {
+      requestPlan(undefined)
+      setFollow(true)
+    }
+  }, [])
+  const [drafts, setDrafts] = useState<Partial<Record<Variant, AppFile>>>({})
+  const [queue, setQueue] = useState<string[]>([])
+  const [paused, setPaused] = useState<string[]>([])
+  // The next request must use the latest queued text even if the active fetch
+  // finishes in the same browser task as enqueue or removal.
+  const waiting = useRef<string[]>([])
+  function replaceQueue(next: string[]) {
+    waiting.current = next
+    setQueue(next)
+  }
   const [problem, issue] = useState('')
   const [toast, notify] = useState('')
   const [saved, status] = useState<'busy' | 'yes' | 'no'>('busy')
@@ -117,7 +154,14 @@ function App() {
   useEffect(() => {
     const params = new URLSearchParams(location.search)
     const example = params.get('example')
-    const useExample = example === 'team' ? teamExample : example === 'codex' ? coffeeExample : null
+    const useExample =
+      example === 'christmas'
+        ? (all?: Project[]) => loadWinter(all, params.get('version') === '1')
+        : example === 'team'
+          ? teamExample
+          : example === 'codex'
+            ? coffeeExample
+            : null
     const startHome = params.has('home')
     config().then((capabilities) => {
       setCapabilities(capabilities)
@@ -127,7 +171,7 @@ function App() {
       }
     })
     loadProjects()
-      .then((saved) => {
+      .then(async (saved) => {
         const all = saved.map((item) => {
           const p = withRecording(item)
           if (p !== item) {
@@ -148,8 +192,8 @@ function App() {
             all.push(trip)
             saveProject(trip).catch(() => warn('示例仅在当前页面可用。'))
           }
-          const p = useExample ? useExample(all) : draftProject(all)
-          setPane('chat')
+          const p = useExample ? await useExample(all) : draftProject(all)
+          setPane(example === 'christmas' && p.active === 1 ? 'work' : 'chat')
           setProjects([p, ...all.filter((item) => item.id !== p.id)])
           persist(p)
           return
@@ -165,8 +209,13 @@ function App() {
           persist(p)
         }
       })
-      .catch(() => {
-        setProjects([useExample ? useExample() : startHome ? blank() : seed()])
+      .catch(async () => {
+        const fallback = useExample
+          ? await Promise.resolve(useExample()).catch(() => blank())
+          : startHome
+            ? blank()
+            : seed()
+        setProjects([fallback])
         status('no')
         warn('存储不可用，项目只能在当前页面使用。')
       })
@@ -213,6 +262,12 @@ function App() {
     requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus())
   }
   function reset() {
+    replaceQueue([])
+    setPaused([])
+    onPlayback(undefined)
+    setPlannerRun(undefined)
+    requestPlan(undefined)
+    setFollow(true)
     setRecipient(undefined)
     setBrief('')
     setTasks('pill')
@@ -339,7 +394,8 @@ function App() {
     setView('preview')
     warn('正在使用方案 ' + rev.files[i].opts.variant)
   }
-  async function send(text: string, originalRequest?: string) {
+  async function send(text: string, originalRequest?: string, base: Project = project, queued = false) {
+    const file = current(base)
     const prompt = text.trim()
     if (!prompt || controller.current) return
     if (file && (!file.kind || target) && service.mode === 'local') {
@@ -349,11 +405,18 @@ function App() {
     }
     switchDesign(null)
     setTarget(undefined)
+    setPlannerRun(undefined)
+    setFollow(true)
+    requestPlan(undefined)
+    setDrafts({})
+    onPlayback(undefined)
+    collapse(false)
+    expand(false)
     const ctrl = new AbortController()
     controller.current = ctrl
     issue('')
     const coordinated = team && available && service.mode === 'codex'
-    const agent = coordinated ? recipient : undefined
+    const agent = coordinated && !queued ? recipient : undefined
     const provider = coordinated ? { ...service, team: true, recipient: agent } : service
     const variants = dual ? (['A', 'B'] as const) : (['A'] as const)
     const id = uid()
@@ -375,13 +438,31 @@ function App() {
       setAttempt({ prompt, originalRequest, recipient: agent, id, runs: runs.slice() })
     }
     setAttempt({ prompt, originalRequest, recipient: agent, id, runs: runs.slice() })
-    change('')
+    if (!queued) change('')
+    let continuation: Project | undefined
     try {
       const results = await Promise.allSettled(
         variants.map(async (variant, i) => {
           try {
-            const result = await generate(prompt, file, variant, dual, provider, ctrl.signal, (step) =>
-              publish(i, updateStep(runs[i], step)),
+            const result = await generate(
+              prompt,
+              file,
+              variant,
+              dual,
+              provider,
+              ctrl.signal,
+              (step) => publish(i, updateStep(runs[i], step)),
+              (html) => {
+                if (ctrl.signal.aborted) return
+                const preview: AppFile = {
+                  id: uid(),
+                  title: '临时预览',
+                  model: 'Codex CLI · 团队',
+                  html,
+                  opts: { variant },
+                }
+                setDrafts((current) => ({ ...current, [variant]: preview }))
+              },
             )
             ctrl.signal.throwIfAborted()
             publish(i, finish({ ...runs[i], model: result.model, variant: result.opts.variant }, 'done'))
@@ -418,24 +499,61 @@ function App() {
         time: Date.now(),
         summary: description(files, file),
       }
-      update({
-        ...project,
+      const completed = {
+        ...base,
         lastAttempt: undefined,
-        name: !file && project.name === '未命名项目' ? files[0].title : project.name,
-        active: project.versions.length,
-        versions: [...project.versions, next],
-      })
+        name: !file && base.name === '未命名项目' ? files[0].title : base.name,
+        active: base.versions.length,
+        versions: [...base.versions, next],
+      }
+      update(completed)
       setRecipient(undefined)
       setView(files.length === 2 ? 'compare' : 'preview')
-      setPane('work')
+      if (coordinated && !fail && waiting.current.length) continuation = completed
+      else {
+        setPane('work')
+        if (
+          coordinated &&
+          !file &&
+          !fail &&
+          !files[next.chosen].issues?.length &&
+          runs.some((r) => r.steps.some((step) => step.kind === 'plan'))
+        )
+          setModal('publish')
+      }
     } catch (err) {
-      change(prompt)
-      update({ ...project, lastAttempt: { id, prompt, originalRequest, recipient: agent, runs } })
+      change((typed) => typed || prompt)
+      update({ ...base, lastAttempt: { id, prompt, originalRequest, recipient: agent, runs } })
       if (!ctrl.signal.aborted) issue(errorText(err))
       setPane('chat')
     } finally {
       controller.current = null
       setAttempt(undefined)
+      setDrafts({})
+      requestPlan(undefined)
+      setFollow(true)
+    }
+    if (continuation) {
+      const [head, ...rest] = waiting.current
+      replaceQueue(rest)
+      void send(head, undefined, continuation, true)
+    } else if (waiting.current.length) {
+      // Pause remaining drafts after failure/stop. Nothing is automatically retried.
+      const unsent = waiting.current
+      replaceQueue([])
+      setPaused((old) => [...old, ...unsent])
+      warn('队列已暂停，点击消息可取回草稿。')
+    }
+  }
+  function showPlan(run: Run) {
+    setPane('work')
+    if (attempt || playback) {
+      setFollow(false)
+      requestPlan({ variant: run.variant })
+    } else if (file) {
+      setPlannerRun(run)
+      switchDesign(null)
+      setView('planner')
     }
   }
   function rememberPublication(fragment: string) {
@@ -457,7 +575,15 @@ function App() {
   const saves = { yes: '已保存至本机', no: '未能保存', busy: '保存中' }
   const historyList = () => setModal('history')
   const publish = () => setModal('publish')
-  const leftHidden = collapsed && !!file
+  const replay = playback && rev && file ? { id: rev.id, prompt: rev.prompt, runs: [playback] } : undefined
+  const building = (team && service.mode === 'codex' && attempt) || replay
+  const showWorkspace = !!(file || building)
+  const leftHidden = collapsed && !!file && !building
+  const replayReady = playback?.steps.some(
+    (s) => s.actor === 'alex' && (s.handoff || (s.kind === 'delegate' && s.status === 'done')),
+  )
+  const projectLabel =
+    building && !file && project.name === '未命名项目' ? building.prompt.slice(0, 28) : project.name
   return (
     <main className={'app show-' + pane + (leftHidden ? ' collapsed' : '') + (home ? ' home' : '')}>
       <header>
@@ -473,10 +599,10 @@ function App() {
             onClick={() => setModal('projects')}
             disabled={busy}
           >
-            <span>{home ? '我的项目' : project.name}</span>
+            <span>{home ? '我的项目' : projectLabel}</span>
             <ChevronDown />
           </button>
-          {file && (
+          {file && !building && (
             <button
               className="icon tasks-toggle"
               title="构建任务"
@@ -496,7 +622,7 @@ function App() {
           >
             <Plus />
           </button>
-          {!project.example && (
+          {!project.example && !building && (
             <button
               aria-label="Codex 实例"
               className="sample"
@@ -522,7 +648,7 @@ function App() {
               <History />
             </button>
           )}
-          {file && (
+          {file && !building && (
             <button
               className="icon collapse-chat"
               aria-label="收起对话"
@@ -534,6 +660,17 @@ function App() {
           )}
         </div>
         <div className="top-actions">
+          {building && !file && (
+            <>
+              <button className="share-button" disabled aria-label="分享">
+                <Share2 />
+                <span>分享</span>
+              </button>
+              <button disabled className="publish-button">
+                发布
+              </button>
+            </>
+          )}
           <button
             className="icon settings"
             aria-label="模型设置"
@@ -577,7 +714,7 @@ function App() {
           )}
         </div>
       </header>
-      {file && (
+      {showWorkspace && (
         <div className="mobile-switch">
           <button aria-pressed={pane === 'chat'} onClick={() => setPane('chat')}>
             <MessageSquareText />
@@ -592,8 +729,25 @@ function App() {
       <div className="split">
         <Chat
           key={'chat-' + project.id}
+          replaying={!!replay}
           projects={() => setModal('projects')}
-          {...{ available, team, setTeam, recipient, setRecipient }}
+          {...{ available, team, setTeam, recipient, setRecipient, onPlayback, showPlan, queue, paused }}
+          enqueue={(text) => {
+            if (!controller.current || !team) return
+            replaceQueue([...waiting.current, text])
+            change('')
+          }}
+          dequeue={(index, isPaused) => {
+            if (isPaused) setPaused((old) => old.filter((_, i) => index !== i))
+            else replaceQueue(waiting.current.filter((_, i) => index !== i))
+          }}
+          winterExample={() => {
+            void loadWinter(projects)
+              .then((p) => {
+                if (!controller.current) open(p)
+              })
+              .catch(() => warn('示例载入失败，请刷新后再试。'))
+          }}
           teamExample={() => {
             open(teamExample(projects))
             setPane('chat')
@@ -630,31 +784,46 @@ function App() {
           selectProject={open}
           mode={service.mode}
           clear={() => issue('')}
-          open={(i) => choose(i, true)}
+          open={(i) => {
+            choose(i, true)
+            if (project.example === 'christmas' && i === 0) setPane('chat')
+          }}
           configure={() => setModal('settings')}
           toggle={() => setDual((v) => !v)}
           cancel={() => controller.current?.abort()}
           showHistory={historyList}
           publish={publish}
         />
-        {file && (
-          <Workspace
-            key={'workspace-' + project.id}
-            {...{ project, view, warn, busy, design, switchDesign, select, edit, temp, collapsed }}
-            setView={(next) => {
-              switchDesign(null)
-              setView(next)
-            }}
-            restore={() => collapse(false)}
-            fullscreen={full}
-            expand={() => {
-              if (design === 'theme') switchDesign(null)
-              expand(!full)
-            }}
-            choose={accept}
-            showHistory={historyList}
-            share={publish}
+        {building ? (
+          <BuildWorkspace
+            key={building.id}
+            attempt={building}
+            {...{ follow, setFollow, planRequest, warn }}
+            previous={replay ? undefined : file}
+            drafts={replay ? (file && replayReady ? { [file.opts.variant]: file } : {}) : drafts}
           />
+        ) : (
+          file && (
+            <Workspace
+              plannerRun={plannerRun}
+              key={'workspace-' + project.id}
+              {...{ project, view, warn, busy, design, switchDesign, select, edit, temp, collapsed }}
+              setView={(next) => {
+                setPlannerRun(undefined)
+                switchDesign(null)
+                setView(next)
+              }}
+              restore={() => collapse(false)}
+              fullscreen={full}
+              expand={() => {
+                if (design === 'theme') switchDesign(null)
+                expand(!full)
+              }}
+              choose={accept}
+              showHistory={historyList}
+              share={publish}
+            />
+          )
         )}
       </div>
       {modal === 'share' && file && (
