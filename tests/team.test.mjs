@@ -322,6 +322,7 @@ test('only a successful image write emits the Alex asset step; only the draft re
   spawn([alex])
   const task = await call(alex, 'take_task', { role: 'alex' })
   assert.match(task, /\{\{WINTER_SKY\}\}/)
+  await deny(alex, 'generate_scene', scene)
   const img = '<img src="{{WINTER_SKY}}">'
   const source = page.replace('<body>', '<body>' + img)
   const artSteps = () => steps.filter((s) => s.kind === 'tool' && s.title === '使用内置插画 winter-sky.avif')
@@ -444,6 +445,7 @@ async function imageTeam(t, renderImage, signal) {
   spawn([alex])
   const claim = await call(alex, 'take_task', { role: 'alex' })
   assert.match(claim, /generate_image/)
+  assert.match(claim, /generate_scene/)
   assert.doesNotMatch(claim, /WINTER_SKY|冬夜雪村/)
   return fixtureTeam
 }
@@ -539,4 +541,222 @@ test('aborting a team interrupts its image worker and cannot publish late pixels
     ['running', 'cancelled'],
   )
   assert.ok(art.every((s) => !s.image.src))
+})
+
+const scene = {
+  style: '暖光立体插画',
+  background: '薄暮雪村',
+  props: ['红礼盒', '蓝礼盒', '绿礼盒'],
+  prizes: ['围巾', '糖果', '铃铛', '雪人', '小熊', '姜饼'],
+}
+const sceneLayers = ['background', 'props', 'prizes']
+const pixels = {
+  background: sampleImage,
+  props: { src: 'data:image/webp;base64,REVG', width: 300, height: 100 },
+  prizes: { src: 'data:image/webp;base64,R0hJ', width: 300, height: 200 },
+}
+const withImages = (...sources) =>
+  page.replace('<body>', '<body>' + sources.map((src) => '<img src="' + src + '">').join(''))
+
+// Keep every worker pending until the test explicitly settles its layer.
+// A serial implementation must fail the concurrency assertion, never hang teardown.
+async function startScene(t, { verified = false } = {}) {
+  const gates = Object.fromEntries(sceneLayers.map((key) => [key, Promise.withResolvers()]))
+  const started = Promise.withResolvers()
+  const controller = new AbortController()
+  const calls = []
+  const fixture = await imageTeam(
+    t,
+    (prompt, budget, signal, spec) => {
+      calls.push({ prompt, budget, signal, spec })
+      started.resolve()
+      return gates[spec.layer].promise
+    },
+    controller.signal,
+  )
+  if (verified) {
+    await fixture.call(alex, 'write_page', { html: page })
+    await fixture.call(alex, 'check_page')
+  }
+  const response = fixture.send({ _meta: { threadId: alex }, name: 'generate_scene', arguments: scene })
+  await Promise.race([started.promise, response])
+  await new Promise((resolve) => setImmediate(resolve))
+  if (calls.length !== 3) {
+    const count = calls.length
+    for (const key of sceneLayers) gates[key].resolve(pixels[key])
+    await response
+    assert.fail('Expected three simultaneous workers before any image was returned; saw ' + count)
+  }
+  return { ...fixture, response, controller, calls, gates }
+}
+
+test('scene generation binds out-of-order completions to their original layer and page slots', async (t) => {
+  const { calls, gates, response, steps, call, deny, drafts, team } = await startScene(t)
+  for (const key of ['prizes', 'background', 'props']) {
+    gates[key].resolve(pixels[key])
+    await new Promise((resolve) => setImmediate(resolve))
+  }
+  const reply = await response
+  assert.equal(reply.isError, false)
+  assert.deepEqual(
+    reply.content.filter((part) => part.type === 'image').map((part) => part.data),
+    sceneLayers.map((key) => pixels[key].src.split(',')[1]),
+  )
+  assert.ok(calls.every(({ prompt, budget }) => prompt.includes(scene.style) && budget > 0))
+  assert.ok(calls.reduce((sum, job) => sum + job.budget, 0) < 256 * 1024)
+  const events = steps.filter((s) => s.kind === 'image')
+  assert.equal(events.length, 6)
+  const running = events.filter((s) => s.status === 'running')
+  const done = events.filter((s) => s.status === 'done')
+  assert.deepEqual(
+    done.map((s) => s.image.layer),
+    ['prizes', 'background', 'props'],
+  )
+  for (const [i, key] of sceneLayers.entries()) {
+    const job = calls.find((c) => c.spec.layer === key)
+    const start = running.find((s) => s.image.layer === key)
+    const finish = done.find((s) => s.image.layer === key)
+    assert.equal(start.actor, 'alex')
+    assert.equal(start.image.id, 'image-' + (i + 1))
+    assert.match(start.image.name, /\S/)
+    assert.equal(start.image.src, undefined)
+    assert.equal(start.image.width, undefined)
+    assert.equal(start.image.height, undefined)
+    assert.equal(finish.id, start.id)
+    assert.deepEqual(finish.image, { ...start.image, ...pixels[key] })
+    if (key !== 'background') {
+      const grid = [3, key === 'props' ? 1 : 2]
+      assert.deepEqual([job.spec.columns, job.spec.rows], grid)
+      assert.deepEqual([start.image.columns, start.image.rows], grid)
+      for (const item of scene[key]) assert.ok(job.prompt.includes(item))
+    } else assert.ok(job.prompt.includes(scene.background))
+  }
+  await deny(alex, 'generate_image', artDescription)
+  await deny(alex, 'generate_scene', scene)
+  assert.equal(calls.length, 3)
+  const first = '{{image-1}}',
+    second = '{{image-2}}',
+    third = '{{image-3}}'
+  await call(alex, 'write_page', { html: withImages(first, third) })
+  await call(alex, 'check_page')
+  await deny(alex, 'submit_work', { summary: delivered })
+  assert.deepEqual(drafts, [])
+  const document = withImages(second, third, first)
+  await call(alex, 'write_page', { html: document })
+  await call(alex, 'check_page')
+  await call(alex, 'submit_work', { summary: delivered })
+  assert.deepEqual(drafts, [withImages(pixels.props.src, pixels.prizes.src, pixels.background.src)])
+  assert.equal(await call(mike, 'read_page'), document)
+  await call(mike, 'submit_work', { summary: reviewed })
+  team.accept({ type: 'turn.completed' })
+  assert.equal(team.finish(false), true)
+})
+
+test('scene input and role failures spend nothing, and a prior single image rules out a scene', async (t) => {
+  let calls = 0
+  const { deny, call, spawn } = await fixture(t, {
+    renderImage: async () => {
+      calls++
+      return sampleImage
+    },
+  })
+  await call(mike, 'read_brief')
+  await call(mike, 'create_plan', { tasks: [emmaTask, alexTask] })
+  spawn([emma])
+  await call(emma, 'take_task', { role: 'emma' })
+  await deny(mike, 'generate_scene', scene)
+  await deny(emma, 'generate_scene', scene)
+  await call(emma, 'submit_work', { summary: product })
+  spawn([alex])
+  await deny(alex, 'generate_scene', scene)
+  await call(alex, 'take_task', { role: 'alex' })
+  for (const invalid of [
+    { props: [] },
+    { prizes: [] },
+    { props: [...scene.props, '第四个'] },
+    { prizes: [...scene.prizes, '第七个'] },
+    { style: '' },
+    { background: '' },
+    { props: [1] },
+    { prizes: [''] },
+    { path: '/tmp/PRIVATE' },
+  ])
+    await deny(alex, 'generate_scene', { ...scene, ...invalid })
+  assert.equal(calls, 0)
+  await call(alex, 'generate_image', artDescription)
+  await deny(alex, 'generate_scene', scene)
+  assert.equal(calls, 1)
+})
+
+test('one failed scene layer keeps both successful handles and never discloses provider diagnostics', async (t) => {
+  const { deny, call, drafts, steps, send } = await imageTeam(
+    t,
+    async (_prompt, _budget, _signal, { layer }) => {
+      if (layer === 'props') throw Error('PRIVATE renderer path')
+      return pixels[layer]
+    },
+  )
+  const reply = await send({ _meta: { threadId: alex }, name: 'generate_scene', arguments: scene })
+  assert.equal(reply.isError, false)
+  const text = reply.content
+    .filter((part) => part.type === 'text')
+    .map((part) => part.text)
+    .join('\n')
+  assert.match(text, /\{\{image-1\}\}/)
+  assert.match(text, /\{\{image-3\}\}/)
+  assert.doesNotMatch(text, /PRIVATE/)
+  assert.equal(reply.content.filter((part) => part.type === 'image').length, 2)
+  const failed = steps.filter((step) => step.kind === 'image' && step.status === 'failed')
+  assert.equal(failed.length, 1)
+  assert.equal(failed[0].image.layer, 'props')
+  assert.ok(text.includes(failed[0].image.name))
+  assert.equal(failed[0].image.src, undefined)
+  assert.doesNotMatch(JSON.stringify(steps), /PRIVATE/)
+  await deny(alex, 'generate_scene', scene)
+  await deny(alex, 'generate_image', artDescription)
+  await deny(alex, 'write_page', { html: withImages('{{image-2}}') })
+  await call(alex, 'write_page', { html: withImages('{{image-1}}', '{{image-3}}') })
+  await call(alex, 'check_page')
+  await call(alex, 'submit_work', { summary: delivered })
+  assert.deepEqual(drafts, [withImages(pixels.background.src, pixels.prizes.src)])
+})
+
+test('oversized pixels and non-square sprite cells cannot become usable scene assets', async (t) => {
+  const { send, deny, steps } = await imageTeam(t, async (_prompt, budget, _signal, { layer }) => {
+    if (layer === 'background') return { ...sampleImage, src: sampleImage.src + 'A'.repeat(budget) }
+    if (layer === 'props') return { ...pixels.props, width: 303 }
+    return { ...pixels.prizes, width: 303, height: 202 }
+  })
+  const reply = await send({ _meta: { threadId: alex }, name: 'generate_scene', arguments: scene })
+  assert.equal(reply.isError, false)
+  assert.deepEqual(
+    steps.filter((s) => s.kind === 'image' && s.image.src).map((s) => s.image.layer),
+    ['prizes'],
+  )
+  for (const id of [1, 2]) await deny(alex, 'write_page', { html: withImages('{{image-' + id + '}}') })
+})
+
+test('one cancellation interrupts all three scene workers and rejects late images', async (t) => {
+  const { calls, controller, gates, response, steps, team, drafts, deny } = await startScene(t, {
+    verified: true,
+  })
+  controller.abort()
+  for (const key of sceneLayers) gates[key].resolve(pixels[key])
+  const reply = await response
+  assert.ok(calls.every(({ signal }) => signal.aborted))
+  assert.equal(reply.isError, true)
+  assert.ok(!reply.content.some((part) => part.type === 'image'))
+  // The previous successful check must not allow a queued submit after cancellation.
+  await deny(alex, 'submit_work', { summary: delivered })
+  assert.equal(team.finish(true), false)
+  assert.deepEqual(drafts, [])
+  const events = steps.filter((s) => s.kind === 'image')
+  assert.equal(events.length, 6)
+  assert.ok(events.every((s) => s.image.src === undefined))
+  for (const key of sceneLayers) {
+    assert.deepEqual(
+      events.filter((s) => s.image.layer === key).map((s) => s.status),
+      ['running', 'cancelled'],
+    )
+  }
 })

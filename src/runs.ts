@@ -1,4 +1,5 @@
 import {
+  imageLayers,
   runStates,
   stepKinds,
   type GeneratedImage,
@@ -40,12 +41,32 @@ function parseTasks(input: unknown): TeamTask[] {
 function parseImage(raw: unknown, status: Step['status']): GeneratedImage | undefined {
   if (status !== 'done' && raw === undefined) return
   if (!raw || typeof raw !== 'object') throw Error(invalid)
-  const { id, name, src, width, height } = raw as Partial<GeneratedImage>
+  const { id, name, layer, columns, rows, src, width, height } = raw as Partial<GeneratedImage>
   if (typeof id !== 'string' || !/^image-[1-9]\d*$/.test(id) || typeof name !== 'string' || !name.trim())
     throw Error(invalid)
+  const request: GeneratedImage = { id, name }
+  if (layer !== undefined) {
+    if (typeof layer !== 'string' || !Object.hasOwn(imageLayers, layer)) throw Error(invalid)
+    request.layer = layer
+  }
+  if (layer === 'props' || layer === 'prizes') {
+    if (
+      !columns ||
+      !Number.isInteger(columns) ||
+      columns < 1 ||
+      columns > 3 ||
+      !rows ||
+      !Number.isInteger(rows) ||
+      rows < 1 ||
+      rows > 2
+    )
+      throw Error(invalid)
+    request.columns = columns
+    request.rows = rows
+  } else if (columns !== undefined || rows !== undefined) throw Error(invalid)
   if (status !== 'done') {
     if (src !== undefined || width !== undefined || height !== undefined) throw Error(invalid)
-    return { id, name }
+    return request
   }
   if (
     typeof src !== 'string' ||
@@ -56,10 +77,11 @@ function parseImage(raw: unknown, status: Step['status']): GeneratedImage | unde
     width < 1 ||
     !height ||
     !Number.isSafeInteger(height) ||
-    height < 1
+    height < 1 ||
+    (columns && rows && (width % columns !== 0 || width / columns !== height / rows))
   )
     throw Error(invalid)
-  return { id, name, src, width, height }
+  return { ...request, src, width, height }
 }
 
 // Treat transport frames as untrusted and persist only the display fields.
@@ -168,7 +190,12 @@ export function finish(run: Run, status: Exclude<Run['status'], 'running'>): Run
     status,
     steps: run.steps.map((step) =>
       step.status === 'running'
-        ? { ...step, status: status === 'cancelled' ? 'cancelled' : 'failed', ended }
+        ? {
+            ...step,
+            status: status === 'cancelled' ? 'cancelled' : 'failed',
+            ended,
+            ...(step.kind === 'image' ? { detail: undefined } : {}),
+          }
         : step,
     ),
   }

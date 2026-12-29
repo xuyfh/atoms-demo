@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { chromium } from 'playwright'
+import sharp from 'sharp'
 
 const app = new URL(process.env.APP_URL || 'http://127.0.0.1:4173/')
 assert.ok(['127.0.0.1', 'localhost', '[::1]'].includes(app.hostname), '工作区测试仅访问本机')
@@ -254,6 +255,93 @@ try {
   assert.equal(await ready.count(), 0)
   console.log('PASS · 骨架、单人派工、暂停跟随、设计与终端、临时预览隔离、交付后发布提示和刷新')
 
+  const layers = [
+    { id: 'image-1', name: '场景背景', layer: 'background' },
+    { id: 'image-2', name: '透明道具', layer: 'props', columns: 3, rows: 1 },
+    { id: 'image-3', name: '奖品图集', layer: 'prizes', columns: 3, rows: 2 },
+  ]
+  const layerStep = (i, status = 'running', extra = {}) =>
+    step('layer' + i, 'alex', 'image', '生成图片 · ' + layers[i].name, {
+      status,
+      image: { ...layers[i], ...extra },
+    })
+  const paint = async (height) => {
+    const webp = await sharp({ create: { width: 24, height, channels: 4, background: '#00000000' } })
+      .composite([
+        {
+          input: { create: { width: 6, height: 6, channels: 4, background: '#df3232ff' } },
+          left: 9,
+          top: height - 7,
+        },
+      ])
+      .webp({ lossless: true })
+      .toBuffer()
+    return { width: 24, height, src: 'data:image/webp;base64,' + webp.toString('base64') }
+  }
+  const props = await paint(8)
+  const prizes = await paint(16)
+  const layered = await start()
+  layered.write(plan() + begin() + layerStep(0) + layerStep(1) + layerStep(2))
+  await view('assets')
+  await gallery.locator('.artwork-pending').nth(2).waitFor()
+  assert.deepEqual(await gallery.locator('.artwork-layer').allTextContents(), [
+    '背景',
+    '前景道具透明图集 · 3 格',
+    '奖品透明图集 · 6 格',
+  ])
+  assert.equal(await gallery.locator('img').count(), 0)
+  layered.write(layerStep(2, 'done', prizes))
+  const prizeArt = gallery.getByRole('button', { name: '查看大图 · 奖品图集' })
+  await prizeArt.waitFor()
+  assert.equal(await gallery.locator('.artwork-pending').count(), 2)
+  assert.match(await prizeArt.evaluate((el) => getComputedStyle(el).backgroundImage), /conic-gradient/)
+  layered.write(layerStep(0, 'done', { src, width: 8, height: 6 }) + layerStep(1, 'done', props))
+  await gallery.locator('.artwork-thumbnail').nth(2).waitFor()
+  assert.equal(await timeline.locator('li[data-kind=image]').count(), 3)
+  await page.setViewportSize({ width: 375, height: 722 })
+  await button('作品').click()
+  assert.ok(await gallery.evaluate((el) => el.scrollWidth <= el.clientWidth))
+  await prizeArt.click()
+  const dialog = page.getByRole('dialog', { name: '奖品图集' })
+  await dialog.getByRole('button', { name: '查看第 5 格' }).click()
+  assert.ok(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth))
+  const [chip] = await Promise.all([
+    page.waitForEvent('download'),
+    dialog.getByRole('link', { name: '下载单格' }).click(),
+  ])
+  assert.equal(chip.suggestedFilename(), 'image-3-5.png')
+  const { data, info } = await sharp(await chip.path())
+    .raw()
+    .toBuffer({ resolveWithObject: true })
+  assert.deepEqual([info.width, info.height, info.channels], [8, 8, 4])
+  assert.equal(data[3], 0)
+  assert.deepEqual([...data.subarray(36, 40)], [223, 50, 50, 255])
+  await dialog.getByRole('button', { name: '整张' }).click()
+  assert.equal(await dialog.getByRole('link', { name: '下载图片' }).getAttribute('href'), prizes.src)
+  await page.keyboard.press('Escape')
+  await page.setViewportSize({ width: 1440, height: 860 })
+  const layeredPage = html('分层抽奖').replace(
+    '<body>',
+    '<body>' +
+      [src, props.src, prizes.src]
+        .map((s, i) => '<img hidden alt="' + layers[i].name + '" src="' + s + '">')
+        .join(''),
+  )
+  layered.end(handoff() + review() + result(layeredPage))
+  await ready.waitFor()
+  await button('稍后').click()
+  await page.reload()
+  await button('素材').click()
+  const assets = page.locator('.studio-assets')
+  await assets.getByRole('button', { name: '查看大图 · 奖品图集' }).click()
+  await dialog.getByRole('button', { name: '查看第 6 格' }).click()
+  await dialog.getByRole('button', { name: '关闭' }).click()
+  await button('列表视图').click()
+  await assets.getByRole('button', { name: '查看大图 · 透明道具' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: '查看第 3 格' }).waitFor()
+  await page.keyboard.press('Escape')
+  console.log('PASS · 并行图层乱序到达、窄屏棋盘格、透明单格 PNG 导出与版本素材浏览')
+
   const first = await start()
   first.write(plan() + begin())
   const remove = '跳过这条测试消息'
@@ -282,7 +370,8 @@ try {
 
   for (const status of ['cancelled', 'failed']) {
     const active = await start()
-    active.write(plan() + begin())
+    active.write(plan() + begin() + layerStep(0) + layerStep(1) + layerStep(2))
+    await gallery.locator('.artwork-pending').nth(2).waitFor()
     await enqueue('中断后不应自动执行')
     if (status === 'cancelled') {
       await Promise.all([
@@ -291,21 +380,47 @@ try {
       ])
     } else active.end(frame({ type: 'error', error: '测试中断' }))
     await timeline.locator('.team-status[data-status=' + status + ']').waitFor()
+    assert.equal(await timeline.locator('li[data-kind=image][data-status=' + status + ']').count(), 3)
+    assert.equal(await timeline.locator('li[data-kind=image] img').count(), 0)
     await workspace.waitFor({ state: 'hidden' })
     assert.equal(await artifacts.count(), 0)
     assert.equal(await ready.count(), 0)
   }
   console.log('PASS · 停止与失败时均不自动执行下一条')
 
-  const invalid = await start()
-  invalid.end(
+  const damaged = await start()
+  damaged.write(
     plan() +
       begin() +
-      drawing({ image: { ...image, src: 'https://invalid.invalid/asset.webp', width: 8, height: 6 } }),
+      layerStep(0, 'done', { width: 8, height: 6, src: 'data:image/webp;base64,YWJj' }) +
+      layerStep(1, 'cancelled') +
+      layerStep(2, 'done', { ...prizes, width: 48, height: 32 }),
   )
+  await gallery.getByText('图片无法预览').waitFor()
+  await timeline.getByLabel('图片无法预览').waitFor()
+  await gallery.locator('[data-layer=props]').getByText('已停止').waitFor()
+  await prizeArt.click()
+  await dialog.getByText('图集尺寸不符，无法分格。').waitFor()
+  assert.ok(await dialog.getByRole('button', { name: '查看第 1 格' }).isDisabled())
+  await page.keyboard.press('Escape')
+  damaged.end(frame({ type: 'error', error: '测试中断' }))
   await timeline.locator('.team-status[data-status=failed]').waitFor()
-  assert.equal(await timeline.locator('li[data-kind=image]').count(), 0)
-  console.log('PASS · 外部图片链接不会进入工作区或时间线')
+  console.log('PASS · 取消和不可解码的图层显示错误，实际尺寸不符时禁止单格导出')
+
+  for (const malformed of [
+    drawing({ image: { ...image, src: 'https://invalid.invalid/asset.webp', width: 8, height: 6 } }),
+    layerStep(1, 'done', { ...props, width: 23 }),
+    layerStep(2, 'done', { ...prizes, rows: 1 }),
+    layerStep(0, 'running', { columns: 2, rows: 1 }),
+    layerStep(2, 'running', prizes),
+    layerStep(2, 'running', { layer: 'mystery' }),
+  ]) {
+    const invalid = await start()
+    invalid.end(plan() + begin() + malformed)
+    await timeline.locator('.team-status[data-status=failed]').waitFor()
+    assert.equal(await timeline.locator('li[data-kind=image]').count(), 0)
+  }
+  console.log('PASS · 外部图片链接、提前返回的图片、非正方格图集不会进入工作区或时间线')
 
   // Exercise bundled examples even when neither a CLI nor a remote model is available.
   capabilities = { models: [] }
@@ -397,6 +512,38 @@ try {
   await view('preview')
   await artwork.waitFor()
   assert.equal(await artwork.getAttribute('src'), scene)
+  await button('暂停回放').click()
+  const scrub = page.getByRole('slider', { name: '回放进度' })
+  await scrub.fill('110000')
+  await workspace.locator('.artwork-pending').waitFor()
+  await page.clock.fastForward(42000)
+  assert.equal(await recording.locator('.timeline-image').count(), 0)
+  assert.equal(await workspace.locator('iframe').count(), 0)
+  await scrub.fill('245000')
+  await picture.waitFor()
+  assert.equal(await picture.getAttribute('src'), scene)
+  await button('继续回放').click()
+  await page.clock.fastForward(22500)
+  await artwork.waitFor()
+  await scrub.press('Home')
+  await workspace.locator('.build-skeleton').waitFor()
+  assert.equal(await recording.locator('.timeline-image').count(), 0)
+  await page.setViewportSize({ width: 375, height: 722 })
+  await scrub.waitFor()
+  const bar = await scrub.boundingBox()
+  for (const fraction of [0.75, 0.35]) {
+    await page.mouse.move(bar.x + bar.width / 2, bar.y + bar.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(bar.x + bar.width * fraction, bar.y + bar.height / 2, { steps: 8 })
+    await page.mouse.up()
+    const actual = await scrub.evaluate((el) => el.valueAsNumber / Number(el.max))
+    assert.ok(Math.abs(actual - fraction) < 0.05)
+    assert.ok(Math.abs((await scrub.boundingBox()).y - bar.y) < 2)
+    assert.equal(await recording.locator('.timeline-image').count(), fraction > 0.5 ? 1 : 0)
+  }
+  await page.setViewportSize({ width: 1440, height: 860 })
+  await scrub.press('End')
+  await artwork.waitFor()
   await button('结束回放').click()
   await workspace.waitFor({ state: 'detached' })
   await button('发布').click()
@@ -417,6 +564,84 @@ try {
   assert.equal(await shared.locator('#list li').count(), 1)
   assert.deepEqual(errors, [])
   console.log('PASS · 生图实录按时间展示，素材与交付和独立分享页一致，连续点击和刷新只记一次')
+
+  await page.goto(new URL('?example=layers', url).href)
+  await preview.locator('.gift').last().waitFor()
+  const sources = await preview.locator('main > img').evaluateAll((imgs) => imgs.map((img) => img.src))
+  assert.equal(new Set(sources).size, 3)
+  await recording.locator('.timeline-replay').click()
+  await button('暂停回放').click()
+  // The real run launched all three workers together, then each finished separately.
+  for (const [ms, count] of [
+    [120000, 0],
+    [195000, 1],
+    [210000, 2],
+    [225000, 3],
+  ]) {
+    await scrub.fill(String(ms))
+    await view('assets')
+    const thumbs = gallery.locator('.artwork-thumbnail img')
+    if (count) await thumbs.nth(count - 1).waitFor()
+    assert.equal(await gallery.locator('.artwork-pending').count(), 3 - count)
+    assert.ok(
+      (await thumbs.evaluateAll((imgs) => imgs.map((img) => img.src))).every((src, i) => src === sources[i]),
+    )
+    assert.equal(await thumbs.count(), count)
+  }
+  await scrub.fill('260000')
+  await view('preview')
+  await preview.locator('.gift').last().waitFor()
+  await button('结束回放').click()
+  await workspace.waitFor({ state: 'detached' })
+  await button('发布').click()
+  await button('立即上线').click()
+  assert.match(await page.getByRole('dialog').getByRole('textbox').inputValue(), /#sample=1\.layers-1$/)
+  await page.setViewportSize({ width: 568, height: 320 })
+  await page.goto(new URL('view.html#sample=1.layers-1', url).href)
+  const presents = shared.locator('.gift')
+  await presents.last().waitFor()
+  assert.equal(await presents.count(), 3)
+  assert.ok(
+    await shared
+      .locator('main > img')
+      .evaluateAll((imgs, srcs) => imgs.every((img, i) => img.src === srcs[i]), sources),
+  )
+  const names = ['雪人水晶球', '糖霜姜饼人', '驯鹿玩偶', '蝴蝶结拐杖糖', '金星挂饰', '糖果圣诞袜']
+  for (const [index, name] of names.entries()) {
+    const chosen = presents.nth(index % 3)
+    const rect = await chosen.boundingBox()
+    assert.ok(rect.x >= 0 && rect.y >= 0 && rect.x + rect.width <= 568 && rect.y + rect.height <= 320)
+    // Control only the next random draw in this isolated test frame.
+    await chosen.evaluate((el, i) => {
+      const next = Math.random
+      Math.random = () => {
+        Math.random = next
+        return (i + 0.5) / 6
+      }
+    }, index)
+    await chosen.press(index % 2 ? 'Enter' : 'Space')
+    assert.ok(await presents.evaluateAll((bs) => bs.every((b) => b.disabled)))
+    await presents.evaluateAll((bs) => bs.forEach((b) => b.click()))
+    await page.clock.fastForward(1100)
+    const again = shared.locator('#again')
+    await again.waitFor()
+    assert.equal(await shared.locator('#result strong').innerText(), name)
+    const image = shared.locator('#result img')
+    assert.ok((await image.getAttribute('src')) === sources[2])
+    assert.deepEqual(await image.evaluate((img) => [img.style.left, img.style.top]), [
+      -100 * (index % 3) + '%',
+      -100 * Math.floor(index / 3) + '%',
+    ])
+    assert.ok(await again.evaluate((el) => el.matches(':focus')))
+    await again.click()
+    await shared.locator('.gift:focus').waitFor()
+    assert.ok(await chosen.evaluate((el) => el.matches(':focus')))
+  }
+  await page.reload()
+  await shared.locator('#history').click()
+  assert.deepEqual(await shared.locator('#list article').allTextContents(), names.toReversed())
+  assert.deepEqual(errors, [])
+  console.log('PASS · 分层实录与独立作品三图一致，短横屏六件奖品逐一揭晓、锁定、焦点和记录均正确')
 } finally {
   mock.closeAllConnections()
   mock.close()

@@ -6,13 +6,31 @@ import { MAX_HTML } from './html.mjs'
 import { tools, object, string } from './page-actions.mjs'
 
 // The image deadline also bounds how long other requests may wait for its result.
-export const imageDeadlineMs = 340_000
+export const imageDeadlineMs = 440_000
 const responseDeadlineMs = imageDeadlineMs + 30_000
 export const toolTimeoutSec = responseDeadlineMs / 1000 + 20
 
 const actor = { ...string, enum: ['emma', 'bob', 'alex'] }
+const subjects = (maxItems) => ({
+  type: 'array',
+  minItems: 1,
+  maxItems,
+  items: { ...string, minLength: 1, maxLength: 200 },
+})
 export const teamTools = [
   ...tools,
+  {
+    name: 'generate_scene',
+    description:
+      '仅限 Alex。抽奖、拆盲盒等场景用此工具一次并行生成背景、透明互动道具图集和透明奖品图集。style 写共同材质、光照和画风，background 只写空场景构图，props 每项只描述一个独立道具，prizes 每项一个奖品。返回对应图片、占位符和排版说明。会使用三次生图额度，一轮只调用一次，不能同时用 generate_image。',
+    inputSchema: object({
+      style: { ...string, minLength: 1, maxLength: 520 },
+      background: { ...string, minLength: 1, maxLength: 1200 },
+      props: subjects(3),
+      prizes: subjects(6),
+    }),
+    annotations: { readOnlyHint: false, openWorldHint: true },
+  },
   {
     name: 'generate_image',
     description:

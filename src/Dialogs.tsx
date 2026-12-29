@@ -60,6 +60,118 @@ export function Dialog({
   )
 }
 
+export function ArtworkDialog({ image, onClose }: { image: GeneratedImage; onClose: () => void }) {
+  const original = useRef<HTMLImageElement>(null)
+  const [cell, select] = useState<{ index: number; src: string }>()
+  const [ready, setReady] = useState(false)
+  const [error, setError] = useState('')
+  const { columns = 0, rows = 0, width = 0, height = 0 } = image
+  const count = columns * rows
+  const size = count ? width / columns : 0
+
+  function showCell(index: number) {
+    const source = original.current
+    if (!source || !ready) return
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = size
+    try {
+      const ctx = canvas.getContext('2d')
+      if (!ctx) throw Error()
+      ctx.drawImage(
+        source,
+        (index % columns) * size,
+        Math.floor(index / columns) * size,
+        size,
+        size,
+        0,
+        0,
+        size,
+        size,
+      )
+      const src = canvas.toDataURL('image/png')
+      if (src === 'data:,') throw Error()
+      select({ index, src })
+      setError('')
+    } catch {
+      setError('这张图片无法单独导出。')
+    }
+  }
+
+  return (
+    <Dialog className="artwork-dialog" title={image.name} onClose={onClose}>
+      <div className="artwork-view" data-sheet={!!count}>
+        <img
+          ref={original}
+          src={image.src}
+          alt={image.name}
+          hidden={!!cell}
+          onError={() => setError('图片无法预览')}
+          onLoad={({ currentTarget: img }) => {
+            if (
+              count &&
+              (img.naturalWidth !== width ||
+                img.naturalHeight !== height ||
+                size > 4096 ||
+                !Number.isInteger(size) ||
+                size !== height / rows)
+            )
+              setError('图集尺寸不符，无法分格。')
+            else setReady(true)
+          }}
+        />
+        {cell && <img src={cell.src} alt={'第 ' + (cell.index + 1) + ' 格'} />}
+      </div>
+      {count > 0 && (
+        <div className="artwork-cells" role="group" aria-label="图集分格">
+          <button aria-pressed={!cell} onClick={() => select(undefined)}>
+            整张
+          </button>
+          {Array.from({ length: count }, (_, index) => (
+            <button
+              key={index}
+              aria-label={'查看第 ' + (index + 1) + ' 格'}
+              data-sheet
+              aria-pressed={cell?.index === index}
+              disabled={!ready}
+              onClick={() => showCell(index)}
+            >
+              <img
+                alt=""
+                src={image.src}
+                style={{
+                  width: columns * 100 + '%',
+                  height: rows * 100 + '%',
+                  left: -(index % columns) * 100 + '%',
+                  top: -Math.floor(index / columns) * 100 + '%',
+                }}
+              />
+            </button>
+          ))}
+        </div>
+      )}
+      {error && (
+        <p className="artwork-error" role="alert">
+          {error}
+        </p>
+      )}
+      <footer>
+        <span>
+          {cell
+            ? '第 ' + (cell.index + 1) + ' 格 · ' + size + ' × ' + size + ' · PNG'
+            : width + ' × ' + height + ' · WebP'}
+        </span>
+        <a
+          href={cell?.src ?? image.src}
+          download={image.id + (cell ? '-' + (cell.index + 1) + '.png' : '.webp')}
+        >
+          <Download />
+          {cell ? '下载单格' : '下载图片'}
+        </a>
+      </footer>
+    </Dialog>
+  )
+}
+
 export function Artwork({ image, pause }: { image: GeneratedImage; pause?: () => void }) {
   const [open, setOpen] = useState(false)
   const [error, setError] = useState(false)
@@ -75,6 +187,7 @@ export function Artwork({ image, pause }: { image: GeneratedImage; pause?: () =>
     <>
       <button
         className="artwork-thumbnail"
+        data-sheet={!!image.columns}
         aria-label={'查看大图 · ' + image.name}
         aria-haspopup="dialog"
         onClick={() => {
@@ -84,20 +197,7 @@ export function Artwork({ image, pause }: { image: GeneratedImage; pause?: () =>
       >
         <img src={image.src} alt={image.name} onError={() => setError(true)} />
       </button>
-      {open && (
-        <Dialog className="artwork-dialog" title={image.name} onClose={() => setOpen(false)}>
-          <img src={image.src} alt={image.name} />
-          <footer>
-            <span>
-              {image.width} × {image.height} · WebP
-            </span>
-            <a href={image.src} download={image.id + '.webp'}>
-              <Download />
-              下载图片
-            </a>
-          </footer>
-        </Dialog>
-      )}
+      {open && <ArtworkDialog image={image} onClose={() => setOpen(false)} />}
     </>
   )
 }
@@ -165,7 +265,7 @@ export function Settings({
           <p className="muted">
             本机服务会把需求和当前网页源码交给 Codex CLI，使用已登录账号的额度。Codex
             可在临时目录中读写网页、检查脚本。公开进度和操作记录随版本保存在当前浏览器。双方案会并行运行两个任务。单人模式格式检查失败时最多重试一次。团队模式按需启动子代理和生成图片，会额外使用本机
-            Codex 额度。
+            Codex 额度。分层场景可同时生成背景、透明前景道具和奖品图集，共 3 张图。
           </p>
         )}
         {s.mode === 'cloud' && (

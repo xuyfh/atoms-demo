@@ -32,6 +32,7 @@ import { Workspace, type View } from './Workspace'
 import { Chat } from './Chat'
 import { Settings, HistoryList, Projects, Dialog } from './Dialogs'
 import { teamExample } from './examples/team'
+import { gameExample } from './examples/game'
 import type { Actor } from './team'
 import { coffeeExample, withRecording } from './examples/coffee'
 import './style.css'
@@ -39,14 +40,27 @@ import { PublishDialog } from './PublishDialog'
 import type { DesignTarget, DesignMode } from './design'
 import './studio.css'
 
-async function loadWinter(projects: Project[] = [], recorded = false) {
-  const { winterExample } = await import('./examples/winter')
-  return winterExample(projects, recorded)
+const games = {
+  async christmas(projects: Project[], recorded = false) {
+    const { winterExample } = await import('./examples/winter')
+    return winterExample(projects, recorded)
+  },
+  'christmas-ai': (projects: Project[]) => gameExample(projects, 'christmas-ai'),
+  layers: (projects: Project[]) => gameExample(projects, 'layers'),
 }
 
-async function loadSnow(projects: Project[] = []) {
-  const { snowExample } = await import('./examples/snow')
-  return snowExample(projects)
+function findExample(key: string | null, firstVersion: boolean) {
+  switch (key) {
+    case 'christmas':
+      return (projects: Project[]) => games.christmas(projects, firstVersion)
+    case 'christmas-ai':
+    case 'layers':
+      return games[key]
+    case 'team':
+      return teamExample
+    case 'codex':
+      return coffeeExample
+  }
 }
 
 type Modal = 'projects' | 'settings' | 'history' | 'export' | 'publish' | 'share' | null
@@ -159,16 +173,7 @@ function App() {
   useEffect(() => {
     const params = new URLSearchParams(location.search)
     const example = params.get('example')
-    const useExample =
-      example === 'christmas-ai'
-        ? loadSnow
-        : example === 'christmas'
-          ? (all?: Project[]) => loadWinter(all, params.get('version') === '1')
-          : example === 'team'
-            ? teamExample
-            : example === 'codex'
-              ? coffeeExample
-              : null
+    const useExample = findExample(example, params.get('version') === '1')
     const startHome = params.has('home')
     config().then((capabilities) => {
       setCapabilities(capabilities)
@@ -218,7 +223,7 @@ function App() {
       })
       .catch(async () => {
         const fallback = useExample
-          ? await Promise.resolve(useExample()).catch(() => blank())
+          ? await Promise.resolve(useExample([])).catch(() => blank())
           : startHome
             ? blank()
             : seed()
@@ -748,13 +753,12 @@ function App() {
             if (isPaused) setPaused((old) => old.filter((_, i) => index !== i))
             else replaceQueue(waiting.current.filter((_, i) => index !== i))
           }}
-          winterExample={(generated) => {
-            const example = generated ? loadSnow(projects) : loadWinter(projects)
-            void example
+          gameExample={(key) => {
+            void games[key](projects)
               .then((p) => {
                 if (controller.current) return
                 open(p)
-                if (generated) setPane('chat')
+                if (key !== 'christmas') setPane('chat')
               })
               .catch(() => warn('示例载入失败，请刷新后再试。'))
           }}

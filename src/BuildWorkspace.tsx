@@ -22,7 +22,7 @@ import { Menu } from './Menu'
 import { Preview } from './Preview'
 import { MemberFace } from './TeamFaces'
 import { Artwork } from './Dialogs'
-import type { AppFile, Attempt, Run, Step, Variant } from './model'
+import { imageLayers, type AppFile, type Attempt, type Run, type Step, type Variant } from './model'
 import { members } from './team'
 import './build-workspace.css'
 
@@ -247,12 +247,18 @@ function GeneratedArt({ steps, pause, relative }: { steps: Step[]; pause: () => 
       <h2>
         生成素材 <span>{steps.length} 项</span>
       </h2>
-      <div>
+      <div data-layered={steps.some((step) => step.image?.layer)}>
         {steps.map((step) => {
           const { label, icon: State } = statuses[step.status]
           const { image } = step
           return (
-            <figure key={step.id} data-status={step.status}>
+            <figure key={step.id} data-status={step.status} data-layer={image?.layer}>
+              {image?.layer && (
+                <div className="artwork-layer" title={image.name}>
+                  {imageLayers[image.layer]}
+                  {image.columns && image.rows && <span>透明图集 · {image.columns * image.rows} 格</span>}
+                </div>
+              )}
               {image?.src ? (
                 <Artwork image={image} pause={pause} />
               ) : (
@@ -268,11 +274,11 @@ function GeneratedArt({ steps, pause, relative }: { steps: Step[]; pause: () => 
                       {label}
                     </>
                   )}
-                  {step.detail && <small>{step.detail}</small>}
+                  {step.status !== 'running' && step.detail && <small>{step.detail}</small>}
                 </div>
               )}
               <figcaption>
-                <strong>{image?.name ?? step.title}</strong>
+                {!image?.layer && <strong>{image?.name ?? step.title}</strong>}
                 {image?.src && (
                   <span>
                     {image.width} × {image.height} · WebP

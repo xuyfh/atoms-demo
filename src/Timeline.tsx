@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import {
   Blocks,
   ChevronDown,
@@ -11,15 +11,17 @@ import {
   File,
   FilePenLine,
   Image,
+  ImageOff,
   LoaderCircle,
   MonitorCheck,
+  Pause,
   Play,
   Square,
   SquareTerminal,
   UsersRound,
   Wrench,
 } from 'lucide-react'
-import type { Run, Step } from './model'
+import type { GeneratedImage, Run, Step } from './model'
 import { members, type Actor } from './team'
 import { MemberFace } from './TeamFaces'
 import { Artwork } from './Dialogs'
@@ -106,6 +108,21 @@ function headlineFor(steps: Step[]) {
   )
 }
 
+function TimelineImage({ image }: { image: GeneratedImage }) {
+  const [failed, setFailed] = useState(false)
+  return failed ? (
+    <ImageOff aria-label="图片无法预览" />
+  ) : (
+    <img
+      className="timeline-image"
+      data-sheet={!!image.columns}
+      alt=""
+      src={image.src}
+      onError={() => setFailed(true)}
+    />
+  )
+}
+
 function StepGroup({ steps, openPlan }: { steps: Step[]; openPlan?: () => void }) {
   const first = steps[0]
   if (first.kind === 'message')
@@ -129,15 +146,21 @@ function StepGroup({ steps, openPlan }: { steps: Step[]; openPlan?: () => void }
   const headline = headlineFor(steps)
   const status = headline.status
   return (
-    <li data-status={status} data-kind={first.kind} data-step-id={first.id}>
+    <li
+      data-status={status}
+      data-kind={first.kind}
+      data-step-id={first.id}
+      data-layer={headline.image?.layer}
+    >
       <details className="timeline-action">
         <summary>
-          {headline.image?.src ? (
-            <img className="timeline-image" alt="" src={headline.image.src} />
-          ) : (
-            <Icon aria-hidden="true" />
-          )}
-          <span className="timeline-title">{headline.title}</span>
+          {headline.image?.src ? <TimelineImage image={headline.image} /> : <Icon aria-hidden="true" />}
+          <span className="timeline-title">
+            {headline.title}
+            {headline.image?.columns &&
+              headline.image.rows &&
+              ' · ' + headline.image.columns * headline.image.rows + ' 格'}
+          </span>
           {status !== 'done' && <span className="timeline-state">{states[status].label}</span>}
           <span className={steps.length > 1 ? 'timeline-more' : undefined}>
             {steps.length > 1 && (
@@ -249,6 +272,7 @@ function TeamTurn({ steps, openPlan }: { steps: Step[]; openPlan?: () => void })
 
 // Reconstruct only what was known at the selected instant in the recorded sample.
 function atPosition(run: Run, position: number): Run {
+  if (run.ended !== undefined && position >= run.ended) return run
   return {
     ...run,
     status: 'running',
@@ -256,17 +280,28 @@ function atPosition(run: Run, position: number): Run {
     steps: run.steps
       .filter((s) => s.at <= position)
       .map((s) =>
-        s.ended !== undefined && s.ended > position
+        (s.ended !== undefined ? s.ended > position : s.kind === 'image')
           ? {
               ...s,
               status: 'running',
               ended: undefined,
               detail: undefined,
-              image: s.image && { id: s.image.id, name: s.image.name },
+              image: s.image && {
+                id: s.image.id,
+                name: s.image.name,
+                layer: s.image.layer,
+                columns: s.image.columns,
+                rows: s.image.rows,
+              },
             }
           : s,
       ),
   }
+}
+
+function timestamp(milliseconds: number) {
+  const seconds = Math.floor(milliseconds / 1000)
+  return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
 }
 
 export function Timeline({
@@ -288,6 +323,7 @@ export function Timeline({
   const root = useRef<HTMLDivElement>(null)
   const source = runs.find((item) => item.variant === variant) ?? runs[0]
   const [position, seek] = useState<number>()
+  const [paused, setPaused] = useState(false)
   const agent = source?.model ?? model
   const team = agent.startsWith('Codex CLI · 团队') || source?.steps.some((step) => step.actor)
   const playing = position !== undefined && !!recorded && !!source
@@ -299,17 +335,23 @@ export function Timeline({
   }, [team, onPlayback])
   useEffect(() => {
     if (!playback) return
+    // Pin the controls while dragging, even when rewinding to a single event.
+    const frame = requestAnimationFrame(() => {
+      if ((previous.current?.steps.length ?? 0) <= 1) root.current?.scrollIntoView({ block: 'start' })
+    })
     return () => {
+      cancelAnimationFrame(frame)
       previous.current = undefined
       playback(undefined)
     }
   }, [playback, source?.variant])
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!playback) return
     // Only the timer changes on most ticks. Keep the work pane (and its
     // preview iframe) stable until an event starts or finishes.
     const last = previous.current?.steps
     if (
+      previous.current?.status === run.status &&
       last?.length === run.steps.length &&
       run.steps.every((s, i) => s.id === last[i].id && s.status === last[i].status)
     )
@@ -323,13 +365,18 @@ export function Timeline({
       seek(undefined)
       return
     }
-    const start = performance.now()
+    if (paused) return
+    let last = performance.now()
     const timer = window.setInterval(() => {
-      const next = source.started + (performance.now() - start) * 4
-      seek(next >= source.ended! ? undefined : next)
+      const now = performance.now()
+      const delta = (now - last) * 4
+      last = now
+      seek((current) =>
+        current === undefined || current + delta >= source.ended! ? undefined : current + delta,
+      )
     }, 80)
     return () => clearInterval(timer)
-  }, [playing, source?.started, source?.ended])
+  }, [playing, paused, source?.started, source?.ended])
   useEffect(() => {
     if (playing) {
       const last = root.current?.querySelector('.timeline-body > ol > li:last-child')
@@ -405,6 +452,7 @@ export function Timeline({
             onClick={() => {
               if (!playing && team) onSelectRecording?.()
               setOpen(true)
+              setPaused(false)
               seek(playing ? undefined : source.started)
             }}
           >
@@ -437,6 +485,34 @@ export function Timeline({
                 {item.variant}
               </button>
             ))}
+          </div>
+        )}
+        {playing && team && source.ended && (
+          <div className="timeline-scrub">
+            <button
+              aria-label={paused ? '继续回放' : '暂停回放'}
+              onClick={() => {
+                if (paused && position >= source.ended!) seek(source.started)
+                setPaused(!paused)
+              }}
+            >
+              {paused ? <Play /> : <Pause />}
+            </button>
+            <span>{timestamp(position - source.started)}</span>
+            <input
+              type="range"
+              aria-label="回放进度"
+              min={source.started}
+              max={source.ended}
+              step="any"
+              value={position}
+              aria-valuetext={duration(position - source.started)}
+              onChange={(e) => {
+                setPaused(true)
+                seek(e.currentTarget.valueAsNumber)
+              }}
+            />
+            <span>{timestamp(source.ended - source.started)}</span>
           </div>
         )}
       </div>

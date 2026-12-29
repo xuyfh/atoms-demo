@@ -4,11 +4,8 @@ import { join } from 'node:path'
 import { actions, callPage, result, valid } from './page-actions.mjs'
 import { imageDeadlineMs, teamTools } from './team-channel.mjs'
 import { collectImages, illustration, illustrationGuide, illustrationTitle } from './page-art.mjs'
+import { sceneGuide, artDirection, sceneJobs, compositionGuide } from './scene.mjs'
 
-const imageGuide =
-  '按需使用 forma.generate_image。对新建的互动游戏、插画场景、视觉主题页，应实际生成原创主视觉，默认一张，用可交互的前景元素搭配它。内容和构图自己根据需求设计。小图标、纯工具、仅修改逻辑或用户要求不生图时不调用。已有项目优先复用原图。每个方案至多请求两张，失败不自动重试。由 Alex 亲自生图并使用，其他人只提建议。'
-const artist =
-  '先写 DESIGN.md，再按需调用 generate_image，name 是简短公开的中文素材标题，prompt 是你自己拟定的画面描述。为前景和文字预留空间，主体在手机竖屏裁切后也可见。让插画与能操作的实物、动效形成同一个场景，页面按钮、标题、可点击的物品不要烘焙进背景。看过工具返回的图片再排版。按原样把占位符写入一个 HTML img 的 src，用 CSS 定位，不能写在 CSS 或 JS 内，也不要粘贴 base64。交付时必须实际使用成功生成的图片。无法生图时请如实说明并保留可用的原创矢量方案。'
 const names = { mike: 'Mike', emma: 'Emma', bob: 'Bob', alex: 'Alex' }
 const interaction =
   '首屏突出主题、主操作和反馈，兼顾手机触控和电脑操作。小游戏要有清晰的开始、过程动画、结果和可重玩流程。抽奖类应用可让用户点击节日礼盒等主题物件，制作贴合主题的开启动画，随机抽取并揭晓虚拟奖品，禁止过程中的连点重复开奖，结果与记录一致。尊重用户指定的具体玩法。'
@@ -41,7 +38,7 @@ export function teamPrompt(recipient) {
     '2. 在任何派工前，必须调用 forma.create_plan({tasks:[{actor,title,description}]}) 一次建立任务清单。明确的单页交互、小游戏和局部修改，默认只建一个 alex 任务并直接派发。复杂项目需要产品梳理时才加 emma，需要独立技术设计时才加 bob，两人均有必要时可并行。用户指定的成员优先。每个角色最多一个任务，alex 必须排在最后。不要给自己派任务。',
     '任务标题用一句简短的中文概括用户目标，描述具体说明要交付的内容、关键交互和验收标准，按需补齐合理细节。' +
       interaction,
-    imageGuide,
+    sceneGuide,
     '3. 按创建成功的清单执行。如果包含前置任务，分别用 spawn_agent 并行指派，等他们全部提交后再派 Alex。每个子代理都须收到明确指令，亲自调用 forma.take_task，role 为自己的小写英文名，按返回内容完成任务，用 forma.submit_work 提交中文成果 summary。仅使用 forma，禁止再次派人，提交后结束。',
     '4. 必须使用 spawn_agent 指派工程师 Alex，要求他亲自调用 forma.take_task(role="alex") 获取完整需求，按返回要求实际写入、检查和复核页面，用 submit_work 提交。等待他完成。',
     '5. 你亲自用无参数 forma.read_page 阅读交付的完整源码，按需求复核用户交互与数据流，确认可交付后必须亲自调用 forma.submit_work(summary) 提交面向用户的验收结论，说明如何开始体验。若不能交付，明确说明原因。最后一句话回复。',
@@ -61,7 +58,9 @@ export function createTeam(
   const images = collectImages(previous)
   const created = new Set()
   let requests = 0,
+    sceneRequested = false,
     imagePending = false
+  let sequence = images.size
   const children = new Set()
   const roles = new Map()
   const plan = new Map()
@@ -175,7 +174,7 @@ export function createTeam(
           ? [
               ...upstream.map((actor) => names[actor] + ' 的方案\n' + work.get(actor)),
               interaction,
-              renderImage ? imageGuide + artist : illustrationGuide,
+              renderImage ? sceneGuide + '\n' + artDirection : illustrationGuide,
               '在开始编写页面前，请先调用 write_design，用简短中文向用户说明具体布局、原创图形、操作反馈和验收要点，保存在 DESIGN.md。不要包含代码或个人信息。设计说明工具若失败仍可继续开发。',
               '下列交付要求只约束写入的 HTML 文件：',
               contract,
@@ -204,37 +203,44 @@ export function createTeam(
     end(id, 'done')
     return result('已保存设计说明。')
   }
-  async function draw(role, args) {
-    if (role !== 'alex' || !renderImage) return refuse('仅限已领任务的 Alex 在本机团队中生成图片。')
-    if (imagePending || requests >= 2) return refuse('请使用已返回的素材。每个方案最多请求两张图片。')
-    const name = args.name.trim()
-    if (!publicText(name) || /[\/<>"\r\n]/.test(name) || !args.prompt.trim())
-      return refuse('请输入简短的公开素材名称和完整画面描述。')
-    const image = { id: 'image-' + (images.size + 1), name }
-    const step = start(role, 'image', '生成图片 · ' + name, '正在通过 Codex 生成原创素材。', { image })
-    requests++
-    imagePending = true
+  async function render({ name, prompt, budget, layout }) {
+    // Reserve before awaiting the independent workers; completion order is arbitrary.
+    const image = { id: 'image-' + ++sequence, name, ...layout }
+    const step = start('alex', 'image', '生成图片 · ' + name, '正在通过 Codex 生成原创素材。', { image })
     const deadline = AbortSignal.timeout(imageDeadlineMs)
     const task = signal ? AbortSignal.any([signal, deadline]) : deadline
-    // Two images leave 62 KiB for the markup, styles and scripts, after base64.
-    const budget = (created.size ? 58 : 136) * 1024
     try {
       task.throwIfAborted()
-      const { src, width, height } = await renderImage(args.prompt, budget, task)
+      const { src, width, height, matted } = await renderImage(prompt, budget, task, layout)
       task.throwIfAborted()
-      if (closed || complete) return refuse('会话已结束。')
+      if (closed || complete || signal?.aborted) return refuse('会话已结束。')
       if (
         !/^data:image\/webp;base64,[a-zA-Z0-9+/]+={0,2}$/.test(src) ||
         src.length > budget ||
         !Number.isInteger(width) ||
         !Number.isInteger(height) ||
         width < 1 ||
-        height < 1
+        height < 1 ||
+        (layout?.columns && (width % layout.columns || width * layout.rows !== height * layout.columns))
       )
         throw Error('图片返回无效')
       images.set(image.id, src)
       created.add(src)
-      const info = width + ' × ' + height + ' · WebP · ' + Math.ceil(src.length / 1024) + ' KiB（内联）'
+      const info =
+        width +
+        ' × ' +
+        height +
+        ' · WebP · ' +
+        Math.ceil(src.length / 1024) +
+        ' KiB（内联）' +
+        (layout?.columns
+          ? ' · ' +
+            layout.columns +
+            ' 列 ' +
+            layout.rows +
+            ' 行 · ' +
+            (matted ? '已移除纯色背景' : '透明背景')
+          : '')
       end(step, 'done', info, { image: { ...image, src, width, height } })
       const message = result(
         '已生成「' +
@@ -249,15 +255,46 @@ export function createTeam(
       )
       message.content.push({ type: 'image', mimeType: 'image/webp', data: src.split(',')[1] })
       return message
-    } catch {
+    } catch (error) {
       const cancelled = signal?.aborted
       const failure = cancelled
         ? '生图已取消。'
         : deadline.aborted
           ? '生图超时。'
-          : '未取得可用的 Codex 图片，请检查本机生图权限、网络与额度。'
+          : error?.code === 'INVALID_SPRITE_LAYOUT'
+            ? '图集中的物品不完整、相互重叠或缺少透明背景，无法可靠分离。'
+            : '未取得可用的 Codex 图片，请检查本机生图权限、网络与额度。'
       end(step, cancelled ? 'cancelled' : 'failed', failure)
-      return refuse(failure + '请勿重复请求，请改用已有素材或原创矢量图并说明情况。')
+      return refuse(name + '：' + failure + '请勿重复请求，请改用已有素材或原创矢量图并说明情况。')
+    }
+  }
+  async function draw(role, name, args) {
+    if (role !== 'alex' || !renderImage) return refuse('仅限已领任务的 Alex 在本机团队中生成图片。')
+    const scene = name === 'generate_scene'
+    if (imagePending || sceneRequested || requests >= 2 || (scene && requests > 0))
+      return refuse('同一方案可选择一次分层生图或至多两次单图，请使用已返回的素材。')
+    if (scene) {
+      if (![args.style, args.background, ...args.props, ...args.prizes].every((text) => text.trim()))
+        return refuse('请填写共同画风、场景与每件物品的完整描述。')
+    } else if (!publicText(args.name) || /[\/<>"\r\n]/.test(args.name) || !args.prompt.trim())
+      return refuse('请输入简短的公开素材名称和完整画面描述。')
+    imagePending = true
+    sceneRequested = scene
+    requests++
+    try {
+      if (!scene)
+        return await render({
+          name: args.name.trim(),
+          prompt: args.prompt,
+          budget: (created.size ? 58 : 136) * 1024,
+        })
+      const results = await Promise.all(sceneJobs(args).map(render))
+      const message = result(
+        compositionGuide + (args.prizes.length === 5 ? '奖品图集第六格是装饰，不计入奖池。' : ''),
+        results.every((r) => r.isError),
+      )
+      for (const r of results) message.content.push(...r.content)
+      return message
     } finally {
       imagePending = false
     }
@@ -305,7 +342,7 @@ export function createTeam(
     return out
   }
   async function call({ thread, name, arguments: args = {} }) {
-    if (closed || complete) return refuse('会话已结束。')
+    if (closed || complete || signal?.aborted) return refuse('会话已结束。')
     const tool = teamTools.find((entry) => entry.name === name)
     if (!tool || !valid(args, tool.inputSchema)) return refuse('工具名或参数无效。')
     if (name === 'take_task') return claim(thread, args.role)
@@ -313,15 +350,15 @@ export function createTeam(
     if (!role) return refuse('请先用 take_task 认领自己的任务。')
     if (work.has(role)) return refuse('你已提交交付物。')
     if (name === 'create_plan') return createPlan(role, args.tasks)
-    if (name === 'generate_image') return draw(role, args)
+    if (name === 'generate_image' || name === 'generate_scene') return draw(role, name, args)
     if (name === 'write_design') return writeDesign(role, args.description)
     if (name === 'submit_work') {
       if (!publicText(args.summary)) return refuse('请精简为不含源码或路径的一到三句中文。')
-      if (role === 'alex' && !verified) return refuse('请先实际写入并通过 check_page。')
+      if (role === 'alex' && (imagePending || !verified)) return refuse('请先实际写入并通过 check_page。')
       if (role === 'alex' && created.size) {
         const used = new Set(collectImages(verified).values())
-        if (![...created].some((src) => used.has(src)))
-          return refuse('尚未使用本次生成的图片。请将返回的 img 写入页面并重新检查。')
+        if (![...created].every((src) => used.has(src)))
+          return refuse('请实际使用本次成功生成的每张图片。请将返回的 img 写入页面并重新检查。')
       }
       if (role === 'mike' && !reviewed) return refuse('请等 Alex 提交后用无参数 read_page 复核完整页面。')
       const summary = args.summary.trim()

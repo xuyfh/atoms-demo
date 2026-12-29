@@ -264,6 +264,31 @@
 }
 .asset-card {
   position: relative;
+  margin: 0;
+  align-self: start;
+}
+.asset-inspect {
+  background: #fffffff2;
+  border: var(--panel-border);
+  border-radius: 16px;
+  color: #3752d1;
+  font-size: 12px;
+  padding: 5px 9px;
+}
+.asset-grid .asset-inspect {
+  margin: 0 0 10px 8px;
+}
+.asset-inspect:hover {
+  background: var(--soft);
+}
+.asset-list .asset-inspect {
+  position: absolute;
+  right: 44px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+.asset-list .asset-card:has(.asset-inspect) .asset-caption {
+  padding-right: 118px;
 }
 .asset-select {
   width: 100%;
@@ -297,7 +322,7 @@
   object-fit: contain;
   pointer-events: none;
 }
-.asset-card .icon {
+.asset-card > .icon {
   position: absolute;
   bottom: 10px;
   right: 7px;
@@ -332,7 +357,7 @@
 .asset-list .asset-preview img {
   padding: 5px;
 }
-.asset-list .icon {
+.asset-list .asset-card > .icon {
   top: 50%;
   transform: translateY(-50%);
 }

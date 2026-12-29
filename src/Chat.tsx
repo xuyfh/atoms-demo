@@ -7,6 +7,7 @@ import {
   Coffee,
   Gift,
   Images,
+  Layers,
   Folders,
   UsersRound,
   Check,
@@ -43,6 +44,7 @@ import {
   labels,
   type Attempt,
   type Project,
+  type GameExample,
   type Revision,
   type Run,
   type Mode,
@@ -54,7 +56,7 @@ interface Props extends TeamControls {
   showPlan: (run: Run) => void
   queue: string[]
   paused: string[]
-  winterExample: (generated: boolean) => void
+  gameExample: (key: GameExample) => void
   enqueue: (text: string) => void
   dequeue: (index: number, isPaused: boolean) => void
   project: Project
@@ -251,7 +253,7 @@ export function Chat({
   showPlan,
   queue,
   paused,
-  winterExample,
+  gameExample,
   enqueue,
   dequeue,
   brief,
@@ -479,11 +481,15 @@ export function Chat({
               <UsersRound />
               团队协作实例
             </button>
-            <button onClick={() => winterExample(true)}>
+            <button onClick={() => gameExample('layers')}>
+              <Layers />
+              分层抽奖实例
+            </button>
+            <button onClick={() => gameExample('christmas-ai')}>
               <Images />
               团队生图实例
             </button>
-            <button onClick={() => winterExample(false)}>
+            <button onClick={() => gameExample('christmas')}>
               <Gift />
               圣诞抽奖实例
             </button>

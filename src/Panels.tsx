@@ -19,8 +19,8 @@ import {
   Send,
   SquareTerminal,
 } from 'lucide-react'
-import { Dialog } from './Dialogs'
-import type { AppFile, Project } from './model'
+import { ArtworkDialog, Dialog } from './Dialogs'
+import type { AppFile, GeneratedImage, Project, Run } from './model'
 import { Timeline } from './Timeline'
 import './panels.css'
 
@@ -29,6 +29,7 @@ type Props = {
   view: PanelView
   project: Project
   file: AppFile
+  run?: Run
   showHistory: () => void
   share: () => void
   edit: (html: string, summary: string) => void
@@ -240,27 +241,31 @@ async function downloadImage({ src, name }: Asset) {
 
 function AssetCard({
   asset,
+  generated,
   selected,
   select,
   download,
 }: {
   asset: Asset
+  generated?: GeneratedImage
   selected: boolean
   select: () => void
   download: () => void
 }) {
   const [failed, setFailed] = useState(false)
-  const title = '下载 ' + asset.name + ' 为 PNG'
+  const [open, setOpen] = useState(false)
+  const name = generated?.name ?? asset.name
+  const title = '下载 ' + name + ' 为 PNG'
   return (
     <article className="asset-card">
       <button
         className="asset-select"
-        aria-label={'选择 ' + asset.name}
+        aria-label={'选择 ' + name}
         aria-pressed={selected}
         onClick={select}
         disabled={failed}
       >
-        <span className="asset-preview">
+        <span className="asset-preview" data-sheet={!!generated?.columns}>
           {failed ? (
             <ImageOff aria-label="无法预览" />
           ) : (
@@ -274,11 +279,22 @@ function AssetCard({
           )}
         </span>
         <span className="asset-caption">
-          <b title={asset.name}>{asset.name}</b>
+          <b title={asset.name}>{name}</b>
           <small>{asset.format}</small>
         </span>
         {selected && <Check className="asset-check" />}
       </button>
+      {generated && !failed && (
+        <button
+          className="asset-inspect"
+          aria-haspopup="dialog"
+          aria-label={'查看大图 · ' + generated.name}
+          onClick={() => setOpen(true)}
+        >
+          {generated.columns ? '查看分格' : '查看大图'}
+        </button>
+      )}
+      {open && generated && <ArtworkDialog image={generated} onClose={() => setOpen(false)} />}
       <button className="icon" aria-label={title} title={title} disabled={failed} onClick={download}>
         <Download />
       </button>
@@ -286,7 +302,11 @@ function AssetCard({
   )
 }
 
-export function Assets({ file, warn }: { file: Pick<AppFile, 'html'>; warn: Props['warn'] }) {
+export function Assets({ file, warn, run }: { file: Pick<AppFile, 'html'>; warn: Props['warn']; run?: Run }) {
+  const layers = new Map<string, GeneratedImage>()
+  for (const { status, image } of run?.steps ?? []) {
+    if (status === 'done' && image?.layer && image.src) layers.set(image.src, image)
+  }
   const [assets, setAssets] = useState<Asset[]>()
   const [error, setError] = useState(false)
   const [query, setQuery] = useState('')
@@ -307,7 +327,10 @@ export function Assets({ file, warn }: { file: Pick<AppFile, 'html'>; warn: Prop
   const visible = assets?.filter(
     (item) =>
       (!format || item.format === format) &&
-      (item.name + ' ' + item.format).toLowerCase().includes(query.trim().toLowerCase()),
+      [item.name, layers.get(item.src)?.name, item.format]
+        .join(' ')
+        .toLowerCase()
+        .includes(query.trim().toLowerCase()),
   )
   const current = selected && visible?.includes(selected) ? selected : undefined
   const download = (asset: Asset) => downloadImage(asset).catch(() => warn('这张图片无法导出。'))
@@ -378,6 +401,7 @@ export function Assets({ file, warn }: { file: Pick<AppFile, 'html'>; warn: Prop
             <AssetCard
               key={asset.src}
               asset={asset}
+              generated={layers.get(asset.src)}
               selected={asset === current}
               select={() => select(asset === current ? undefined : asset)}
               download={() => download(asset)}

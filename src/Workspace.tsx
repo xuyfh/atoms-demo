@@ -178,7 +178,7 @@ export function Workspace({
     if (view === 'terminal') return <Terminal run={run} />
     const content = (
       <Suspense fallback={<div className="opening">正在打开…</div>}>
-        <Panels {...{ view, project, file, showHistory, share, edit, warn, busy }} />
+        <Panels {...{ view, project, file, run, showHistory, share, edit, warn, busy }} />
       </Suspense>
     )
     const text = view === 'code' ? designText(run) : undefined
