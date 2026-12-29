@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { generateImage, readGeneratedImage } from '../server/codex-image.mjs'
 import { maxImageBytes } from '../server/image-encoder.mjs'
+import sharp from 'sharp'
 
 async function setup(t) {
   const home = await mkdtemp(join(tmpdir(), 'forma-image-test-'))
@@ -55,4 +56,40 @@ test(
 )
 test('an already cancelled invocation cannot start a Codex image job', async () => {
   await assert.rejects(generateImage('unused', 12345, AbortSignal.abort()), { name: 'AbortError' })
+})
+
+test('stopping during outpainting cancels both edits without publishing a fallback', async () => {
+  const source = await sharp({ create: { width: 160, height: 90, channels: 3, background: '#226688' } })
+    .png()
+    .toBuffer()
+  const abort = new AbortController()
+  const stages = []
+  const panorama = {
+    style: 'snow',
+    stage: (part, fn) => {
+      stages.push(part)
+      return fn()
+    },
+  }
+  const cancelled = []
+  const request = async (_prompt, signal, layer, ref) => {
+    if (!ref) return source
+    return new Promise((_resolve, reject) => {
+      signal.addEventListener(
+        'abort',
+        () => {
+          cancelled.push(layer.side)
+          reject(signal.reason)
+        },
+        { once: true },
+      )
+      if (stages.length === 2) abort.abort()
+    })
+  }
+  await assert.rejects(
+    generateImage('alpine', 12345, abort.signal, { layer: 'background' }, panorama, request),
+    { name: 'AbortError' },
+  )
+  assert.deepEqual(stages, ['left', 'right'])
+  assert.deepEqual(cancelled, stages)
 })

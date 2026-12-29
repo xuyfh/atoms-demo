@@ -1,10 +1,8 @@
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
 import { AtSign, CornerDownLeft, PlayCircle, UsersRound, X } from 'lucide-react'
 import { MemberFace } from './TeamFaces'
-import { members, type Actor } from './team'
+import { members, teamUsage, type Actor } from './team'
 import './team-picker.css'
-
-const teamUsage = '协作和按需生图会额外使用本机 Codex 额度。每个方案最多生成 4 张图。'
 
 export type TeamControls = {
   available: boolean

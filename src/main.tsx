@@ -50,6 +50,7 @@ const games = {
   'christmas-ai': (projects: Project[]) => gameExample(projects, 'christmas-ai'),
   layers: reviewExample,
   unbox: (projects: Project[]) => gameExample(projects, 'unbox'),
+  panorama: (projects: Project[]) => gameExample(projects, 'panorama'),
 }
 
 function findExample(key: string | null, version: string | null) {
@@ -57,6 +58,7 @@ function findExample(key: string | null, version: string | null) {
     case 'christmas':
       return (projects: Project[]) => games.christmas(projects, version === '1')
     case 'unbox':
+    case 'panorama':
     case 'christmas-ai':
       return games[key]
     case 'layers':

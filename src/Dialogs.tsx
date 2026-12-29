@@ -20,6 +20,7 @@ import {
 } from 'lucide-react'
 import { providers, type Service } from './engine'
 import type { Project, Revision, Mode, GeneratedImage } from './model'
+import { teamUsage } from './team'
 
 export function Dialog({
   title,
@@ -268,8 +269,9 @@ export function Settings({
         {s.mode === 'codex' && (
           <p className="muted">
             本机服务会把需求和当前网页源码交给 Codex CLI，使用已登录账号的额度。Codex
-            可在临时目录中读写网页、检查脚本。公开进度和操作记录随版本保存在当前浏览器。双方案会并行运行两个任务。单人模式格式检查失败时最多重试一次。团队模式按需启动子代理和生成图片，会额外使用本机
-            Codex 额度。每个方案最多生成 4 张图。开礼盒游戏可分别生成背景、盒身、盒盖和奖品。
+            可在临时目录中读写网页、检查脚本。公开进度和操作记录随版本保存在当前浏览器。双方案会并行运行两个任务。单人模式格式检查失败时最多重试一次。团队模式按需启动子代理。
+            {teamUsage}普通分层场景需要 3
+            次生图。开礼盒游戏会在原背景左右各扩图一次，最终得到全景背景、盒身、盒盖和奖品 4 份素材。
           </p>
         )}
         {s.mode === 'cloud' && (

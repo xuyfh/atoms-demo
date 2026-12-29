@@ -1,5 +1,5 @@
 import { constants } from 'node:fs'
-import { lstat, mkdtemp, open, readdir, rm } from 'node:fs/promises'
+import { lstat, mkdtemp, open, readdir, rm, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { runCodex } from './codex-process.mjs'
@@ -39,21 +39,32 @@ export function artRequest(prompt, layer) {
           'Use the image tool with transparent_background: true. A genuine RGBA transparent background is mandatory. Do not paint a checkerboard, solid backdrop, haze or shadows behind objects. Deliver a PNG with real transparent pixels.',
         ]
       : []),
+    ...(layer?.side
+      ? [
+          'This is an IMAGE EDIT. Use the single attached image as the source with the built-in image tool. It is an original, partially painted scene from this project. Keep the exact 3:2 canvas and the existing painted pixels in place. Outpaint the large solid gray area only, all the way to the canvas edges. The output must be a completely painted, opaque single scene, with no gray placeholder remaining.',
+        ]
+      : []),
     'After generating, reply with only DONE. If generation is unavailable or disallowed, reply FAILED. Do not retry.',
     JSON.stringify({ visualBrief: prompt }),
   ].join('\n')
 }
 
 // A separate ephemeral CLI keeps the image tool away from the project files
-// and from the parent team's other roles. Only the visual brief is passed.
-export async function generateImage(prompt, budget, signal, layer) {
+// and from the parent team's other roles. Optional input is an in-memory
+// crop of this job's own background, never a path supplied by the model.
+export async function requestRaster(prompt, signal, layer, reference) {
   signal.throwIfAborted()
-  const { encodeImage } = await import('./image-encoder.mjs')
   const cwd = await mkdtemp(join(tmpdir(), 'forma-art-'))
   const home = process.env.CODEX_HOME || join(homedir(), '.codex')
   let thread,
     complete = false
   try {
+    const flags = ['--no-subagents', '--enable', 'image_generation', '--disable', 'view_image']
+    if (reference) {
+      const path = join(cwd, 'reference.png')
+      await writeFile(path, reference, { mode: 0o600, flag: 'wx' })
+      flags.push('--image', path)
+    }
     await runCodex(
       cwd,
       artRequest(prompt, layer),
@@ -72,16 +83,67 @@ export async function generateImage(prompt, budget, signal, layer) {
           return !cancelled && !!thread && complete
         },
       },
-      ['--no-subagents', '--enable', 'image_generation', '--disable', 'view_image'],
+      flags,
     )
     const bytes = await readGeneratedImage(home, thread)
     signal.throwIfAborted()
-    if (layer?.columns) {
-      const { encodeSprites } = await import('./sprites.mjs')
-      return await encodeSprites(bytes, budget, layer)
-    }
-    return await encodeImage(bytes, budget)
+    return bytes
   } finally {
     await rm(cwd, { recursive: true, force: true })
   }
+}
+
+function extensionPrompt(style, side) {
+  const inside = side === 'left' ? 'right' : 'left'
+  return [
+    'Extend the same scene to the ' +
+      side.toUpperCase() +
+      '. Fill the entire gray ' +
+      side +
+      ' 59% of this 3:2 reference canvas. The ' +
+      inside +
+      ' 41% is an existing painted edge of the scene, leave it exactly where it is. Continue the scenery across the boundary seamlessly, without changing camera, horizon, lighting, brushwork, detail level or scale.',
+    'Add new, distinct peripheral scenery, varied silhouettes and subtle details continuing the same landscape. Extend sky, distant environment and ground at the same heights all the way to the outer edge. Sharp focus, clean textures across the full width. This is a peripheral view. Keep it secondary. Do not add another focal point, main Christmas tree, people, presents, typography, interface or logo. No mirroring, repetition, blur, fade, gray margins, lines, division or panel borders.',
+    'Shared art direction: ' + style,
+  ].join('\n')
+}
+
+async function expand(bytes, budget, signal, { style, stage }, request) {
+  const { panoramaPlan } = await import('./panorama.mjs')
+  const { encodeRaster } = await import('./image-encoder.mjs')
+  const plan = await panoramaPlan(bytes)
+  signal.throwIfAborted()
+  const sides = await Promise.allSettled(
+    ['left', 'right'].map((side) =>
+      stage(side, () => request(extensionPrompt(style, side), signal, { side }, plan[side])),
+    ),
+  )
+  signal.throwIfAborted()
+  if (sides.some((s) => s.status === 'rejected')) throw Error('扩图未完成')
+  return stage('compose', async () => {
+    const source = await plan.compose(sides[0].value, sides[1].value)
+    signal.throwIfAborted()
+    return encodeRaster(source, budget)
+  })
+}
+
+export async function generateImage(prompt, budget, signal, layer, panorama, request = requestRaster) {
+  signal.throwIfAborted()
+  const bytes = await request(prompt, signal, layer)
+  signal.throwIfAborted()
+  if (layer?.columns) {
+    const { encodeSprites } = await import('./sprites.mjs')
+    return encodeSprites(bytes, budget, layer)
+  }
+  const { encodeImage } = await import('./image-encoder.mjs')
+  if (panorama && layer?.layer === 'background') {
+    try {
+      const result = await expand(bytes, budget, signal, panorama, request)
+      return { ...result, expanded: true }
+    } catch {
+      signal.throwIfAborted()
+      return { ...(await encodeImage(bytes, budget)), expanded: false }
+    }
+  }
+  return encodeImage(bytes, budget)
 }

@@ -7,6 +7,7 @@ import {
   Coffee,
   Gift,
   Images,
+  GalleryHorizontal,
   PackageOpen,
   Layers,
   Folders,
@@ -481,6 +482,10 @@ export function Chat({
             <button onClick={teamExample}>
               <UsersRound />
               团队协作实例
+            </button>
+            <button onClick={() => gameExample('panorama')}>
+              <GalleryHorizontal />
+              全景开盒实例
             </button>
             <button onClick={() => gameExample('unbox')}>
               <PackageOpen />

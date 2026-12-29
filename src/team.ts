@@ -1,3 +1,6 @@
+export const teamUsage =
+  '团队协作和生图会额外使用本机 Codex 额度。每个方案最多发起 6 次生图请求，含左右扩图。'
+
 export const members = {
   mike: { name: 'Mike', role: '团队领导', description: '统筹分工并验收交付' },
   emma: { name: 'Emma', role: '产品经理', description: '梳理用户需求和验收条件' },

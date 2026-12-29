@@ -328,6 +328,81 @@ try {
   )
   console.log('PASS · 实录盒身与盒盖独立、六种奖品一致、复位和超宽屏等比显示')
 
+  const { tab: winter, frame: vista } = await open(visitor, '#sample=1.panorama-1', '圣诞惊喜夜')
+  const awards = ['雪人水晶球', '圣诞泰迪熊', '糖霜姜饼屋', '圣诞金铃', '金角小驯鹿', '冰晶雪花吊坠']
+  await vista.locator('img').evaluateAll((images) => Promise.all(images.map((img) => img.decode())))
+  for (const [n, [width, height]] of [
+    [1920, 540],
+    [1680, 720],
+    [3440, 1440],
+    [375, 740],
+    [320, 568],
+    [568, 320],
+  ].entries()) {
+    await winter.setViewportSize({ width, height })
+    await winter.emulateMedia({ reducedMotion: n === 0 ? 'no-preference' : 'reduce' })
+    const fills = await vista.locator('#bg').evaluate((image) => {
+      const style = getComputedStyle(image)
+      const bounds = image.getBoundingClientRect()
+      return (
+        Math.abs(image.naturalWidth / image.naturalHeight - 32 / 9) < 0.01 &&
+        style.objectFit === 'cover' &&
+        style.objectPosition === '50% 50%' &&
+        style.filter === 'none' &&
+        bounds.width === innerWidth &&
+        bounds.height === innerHeight &&
+        document.querySelectorAll('img:not([hidden])').length === 1 &&
+        [...document.querySelectorAll('.gift')].every((gift) => {
+          const r = gift.getBoundingClientRect()
+          return (
+            r.left >= 0 &&
+            r.right <= innerWidth &&
+            r.bottom <= innerHeight &&
+            document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === gift
+          )
+        })
+      )
+    })
+    assert.ok(fills, 'unblurred panorama and reachable gifts at ' + width)
+    const pick = vista.locator('.gift').nth(n % 3)
+    const match = await pick.evaluate((button, i) => {
+      const next = Math.random
+      Math.random = () => {
+        Math.random = next
+        return (i + 0.5) / 6
+      }
+      button.click()
+      for (const g of document.querySelectorAll('.gift')) g.click()
+      const sheet = document.querySelector('#prizes'),
+        side = sheet.naturalWidth / 3
+      const tile = document.createElement('canvas')
+      tile.width = tile.height = side
+      tile
+        .getContext('2d')
+        .drawImage(sheet, (i % 3) * side, Math.floor(i / 3) * side, side, side, 0, 0, side, side)
+      return (
+        document.querySelectorAll('.fly').length === 1 &&
+        button.querySelector('.fly').toDataURL() === tile.toDataURL() &&
+        (i > 0 ||
+          (button.querySelector('.lid').getAnimations().length === 1 &&
+            !button.querySelector('.box').getAnimations().length))
+      )
+    }, n)
+    assert.ok(match)
+    await vista.locator('#pop[open] #done').waitFor()
+    assert.equal(await vista.locator('#list').textContent(), awards[n])
+    await vista.locator('#done').press('Enter')
+    await vista.locator('.gift:focus').waitFor()
+    assert.ok(await pick.evaluate((b) => b.matches(':focus') && !b.querySelector('.fly,i')))
+  }
+  await winter.reload()
+  await vista.locator('#history').press('Enter')
+  assert.deepEqual(
+    await vista.locator('#list div').evaluateAll((rows) => rows.map((row) => row.childNodes[1].textContent)),
+    awards.toReversed(),
+  )
+  console.log('PASS · 全景原始交付在六种视口等比居中，奖品图像、名称与存档一致')
+
   const bad = await visitor.newPage()
   await bad.goto(localView + '#app=1.broken')
   await bad.getByRole('alert').getByText('无法打开作品').waitFor()

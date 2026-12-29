@@ -65,6 +65,10 @@ try {
   async function enableTeam() {
     await button('更多输入选项').click()
     assert.equal(await toggle.getAttribute('aria-checked'), 'false')
+    const hint = await toggle.evaluate(
+      (el) => document.getElementById(el.getAttribute('aria-describedby')).textContent,
+    )
+    assert.match(hint, /每个方案最多发起 6 次生图请求，含左右扩图/)
     await toggle.click()
     await page.locator('.team-strip').waitFor()
   }
@@ -129,6 +133,10 @@ try {
 
   await page.goto(url.href)
   await button('选择模型').filter({ hasText: 'Codex CLI' }).waitFor()
+  await button('选择模型').click()
+  const settings = page.getByRole('dialog', { name: '模型设置' })
+  await settings.getByText(/6 次生图请求.*普通分层场景需要 3 次生图.*左右各扩图一次/).waitFor()
+  await settings.getByRole('button', { name: '关闭' }).click()
   await button('新建项目').click()
   await enableTeam()
   await input.fill('@')

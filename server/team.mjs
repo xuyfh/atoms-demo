@@ -203,15 +203,44 @@ export function createTeam(
     end(id, 'done')
     return result('已保存设计说明。')
   }
-  async function render({ name, prompt, budget, layout }, geometry) {
+  async function render({ name, prompt, budget, layout, panorama }, geometry) {
     // Reserve before awaiting the independent workers; completion order is arbitrary.
     const image = { id: 'image-' + ++sequence, name, ...layout }
     const step = start('alex', 'image', '生成图片 · ' + name, '正在通过 Codex 生成原创素材。', { image })
     const deadline = AbortSignal.timeout(imageDeadlineMs)
     const task = signal ? AbortSignal.any([signal, deadline]) : deadline
+    async function stage(part, operation) {
+      task.throwIfAborted()
+      const title = { left: '向左扩图', right: '向右扩图', compose: '合成全景背景' }[part]
+      const id = start(
+        'alex',
+        'tool',
+        title,
+        part === 'compose' ? '正在对齐左右重叠区域。' : '正在根据中央场景的边缘补画新景物。',
+      )
+      try {
+        const output = await operation()
+        task.throwIfAborted()
+        end(id, 'done', part === 'compose' ? '已对齐两侧并合成为 32∶9 全景。' : '已生成侧景，等待合成。')
+        return output
+      } catch (error) {
+        end(
+          id,
+          signal?.aborted ? 'cancelled' : 'failed',
+          signal?.aborted ? '已停止。' : '未能完成' + title + '。',
+        )
+        throw error
+      }
+    }
     try {
       task.throwIfAborted()
-      const { src, width, height, matted, frames } = await renderImage(prompt, budget, task, layout)
+      const { src, width, height, matted, frames, expanded } = await renderImage(
+        prompt,
+        budget,
+        task,
+        layout,
+        panorama ? { style: panorama, stage } : undefined,
+      )
       task.throwIfAborted()
       if (closed || complete || signal?.aborted) return refuse('会话已结束。')
       if (
@@ -234,6 +263,7 @@ export function createTeam(
         ' · WebP · ' +
         Math.ceil(src.length / 1024) +
         ' KiB（内联）' +
+        (expanded === true ? ' · 32∶9 左右全景' : expanded === false ? ' · 扩图未完成，保留中央原图' : '') +
         (layout?.columns
           ? ' · ' +
             layout.columns +
@@ -254,6 +284,12 @@ export function createTeam(
           name +
           '"> 。占位符仅能放在 img 的 src，读取和精确编辑时保持不变。包含内联素材的整个页面上限 256 KiB。',
       )
+      if (expanded !== undefined)
+        message.content[0].text +=
+          (expanded
+            ? '已自动向左右扩图并合成为一张 32:9 全景。'
+            : '本次自动扩图未成功，已保留中央场景，请在交付摘要说明。') +
+          '背景只用这一张图，始终铺满整个视口，宽高各 100%，object-fit:cover;object-position:center，所有尺寸都禁止拉伸、模糊填边、重复或镜像。'
       message.content.push({ type: 'image', mimeType: 'image/webp', data: src.split(',')[1] })
       return message
     } catch (error) {

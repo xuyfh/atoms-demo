@@ -4,6 +4,18 @@ import { inheritState } from '../store'
 type CapturedGame = Exclude<GameExample, 'christmas'>
 
 async function sample(example: CapturedGame) {
+  if (example === 'panorama') {
+    const { recording, request } = await import('./panorama-run')
+    const { panoramaPage } = await import('./panorama-page')
+    return {
+      recording,
+      request,
+      name: '圣诞礼盒 · 雪夜全景',
+      html: panoramaPage,
+      summary:
+        '任选一只礼盒拆开惊喜，拉宽预览可看到两侧的雪景。点「4× 回放」查看团队如何向左右扩图、拼接全景并编排开盒动画。',
+    }
+  }
   if (example === 'unbox') {
     const { recording, request } = await import('./unbox-run')
     const { unboxPage } = await import('./unbox-page')

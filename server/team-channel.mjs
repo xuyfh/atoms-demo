@@ -22,7 +22,7 @@ export const teamTools = [
   {
     name: 'generate_scene',
     description:
-      '仅限 Alex。一般场景并行生成背景、透明互动道具图集和透明奖品图集。开礼盒、节日抽奖请传 parts="separate-lids"，将道具分开生成为无盖盒身和独立盒盖，两张图集自动配对。style 写共同材质、光照和画风，background 只写空场景构图，props 每项描述一个独立道具，分盒模式每项只写同一套盒身与盖共用的配色、纹样和缎带，prizes 每项一个奖品。返回对应图片、占位符和排版说明。普通三次、分盒四次生图额度，一轮只调用一次，不能同时用 generate_image。',
+      '仅限 Alex。一般场景并行生成背景、透明互动道具图集和透明奖品图集。开礼盒、节日抽奖请传 parts="separate-lids"，将道具分开生成为无盖盒身和独立盒盖，两张图集自动配对。style 写共同材质、光照和画风，background 只写空场景构图，props 每项描述一个独立道具，分盒模式每项只写同一套盒身与盖共用的配色、纹样和缎带，prizes 每项一个奖品。返回对应图片、占位符和排版说明。普通三次，分盒场景自动向左右各扩图一次，合计六次生图，最终交付四张素材，一轮只调用一次，不能同时用 generate_image。',
     inputSchema: object(
       {
         parts: { ...string, enum: ['whole', 'separate-lids'] },

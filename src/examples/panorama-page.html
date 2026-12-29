@@ -1,0 +1,83 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>圣诞惊喜夜</title><style>
+*{box-sizing:border-box}body{margin:0;background:#09213f;color:#fff6d1;font:16px system-ui,sans-serif;height:100vh;height:100dvh;overflow:hidden;position:relative;user-select:none}#bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 50%}button{cursor:pointer;font:inherit;color:inherit;border:0;background:none;padding:0;touch-action:manipulation;-webkit-tap-highlight-color:transparent}button:focus-visible{outline:3px solid #f6b941;outline-offset:3px}
+header{position:absolute;width:100%;top:5%;text-align:center;text-shadow:0 3px 9px #081938}h1{font:900 min(13vw,10dvh) 'Songti SC','STSong',serif;letter-spacing:.06em;margin:.04em 0;color:#fff4c9;text-shadow:0 .036em #d78f39,0 .085em #702a20,0 .1em .25em #001b36}header span{font: bold clamp(10px,1.7dvh,16px) Georgia;letter-spacing:.23em;color:#ffda8b}
+#history,#hint{background:#082440de;border:1px solid #ffd78f99;box-shadow:0 3px 15px #08214240;border-radius:40px;display:flex;align-items:center;justify-content:center;gap:7px}
+#history{position:absolute;right:3%;top:3%;height:42px;padding:0 16px;font-size:14px}#history:hover{background:#183d5e}#hint{position:absolute;bottom:3%;left:50%;transform:translateX(-50%);padding:.54em 1.55em;font-size:clamp(14px,2.25dvh,21px);white-space:nowrap;font-weight:600;letter-spacing:.08em}#hint:before,#hint:after{content:'✦';color:#ffc863}
+dialog{border:none;background:#fff9ed;color:#68291c;border-radius:25px;width:min(88vw,390px);max-height:94dvh;text-align:center;padding:min(4dvh,30px) 20px;box-shadow:0 15px 70px #05173566,inset 0 0 0 4px #fff9ed,inset 0 0 0 5px #ead09c}dialog::backdrop{background:#02142a99}h2{margin:0 0 .4em;font-size:clamp(20px,4dvh,28px)}#close{position:absolute;top:3px;right:5px;width:44px;height:44px;font-size:25px}#done{background:linear-gradient(#cf352e,#a61620);border-radius:40px;color:#fff5cf;padding:11px 46px;font-weight:bold;box-shadow:0 3px #751721}#done:active{transform:translateY(2px)}#note{font-size:13px;margin:1.5dvh 0 2.5dvh;color:#795644}.result{font-size:21px;font-weight:bold}.result canvas{width:min(48vw,30dvh,200px);display:block;margin:auto}.rows{max-height:50dvh;overflow:auto}.rows div{display:flex;align-items:center;gap:7px;font-size:14px;border-bottom:1px solid #eadac1;padding:6px 0}.rows canvas{width:46px}.rows small{margin-left:auto;width:83px;color:#745648}
+header{top:2.6%}h1{font-size:min(12vw,9dvh)}
+main{align-items:center;position:absolute;bottom:12%;width:100%;display:flex;justify-content:center;gap:min(1.5vw,4dvh)}
+.gift{position:relative;height:min(31vw,25dvh);width:min(31vw,25dvh);aspect-ratio:1;overflow:visible;transition:opacity .3s,transform .3s,filter .2s;transform-origin:50% 95%;border-radius:16%}
+.gift:before{content:'';position:absolute;inset:85% -9% -4%;background:radial-gradient(ellipse,#112147ad,transparent 70%)}
+.gift canvas,.gift:after,.gift i{position:absolute;pointer-events:none}
+.gift:after{content:'';top:var(--rim);left:10%;width:80%;height:12%;border-radius:50%;background:#fff9b8;box-shadow:0 0 2em 1em #ffbd34,inset 0 0 8px #ffac10;opacity:0}
+.lid{z-index:4}.fly{top:var(--rim);left:5%;width:90%;z-index:3;animation:rise .66s .43s both;filter:drop-shadow(0 0 14px #ffda64)}
+@media(hover:hover){body:not(.opening) .gift:hover{transform:scale(1.06);filter:brightness(1.13)}}
+body:not(.opening) .gift:active{transform:scale(.94)}.opening .gift:not(.picked){opacity:.17;transform:scale(.84)}.picked{z-index:2}.picked .lid{animation:launch 1s both}.picked:after{animation:glow .35s .32s both}
+@keyframes launch{0%{transform:none}14%{transform:translateY(4%) rotate(-4deg)}24%{transform:translateY(2%) rotate(4deg)}30%{transform:translateY(5%);animation-timing-function:ease-out}57%{transform:translate(calc(var(--dir)*51%),-105%) rotate(calc(var(--dir)*30deg));animation-timing-function:ease-in}78%{opacity:1;transform:translate(calc(var(--dir)*99%),-79%) rotate(calc(var(--dir)*62deg))}100%{opacity:0;transform:translate(calc(var(--dir)*136%),-12%) rotate(calc(var(--dir)*105deg))}}
+@keyframes glow{to{opacity:1}}@keyframes rise{0%{opacity:0;transform:translateY(-43%) scale(.05)}70%{opacity:1;transform:translateY(-133%) scale(1.07)}100%{transform:translateY(-118%)}}
+i{z-index:2;top:var(--rim);left:50%;color:#fff9bc;text-shadow:0 0 6px orange;animation:spark .83s .4s both}
+@keyframes spark{from{opacity:0;transform:scale(.1)}40%{opacity:1}to{opacity:0;transform:translate(var(--x),var(--y)) rotate(150deg)}}
+@media(max-aspect-ratio:11/10){#history{top:21%;height:38px;font-size:12px;padding:0 10px}header{top:3%}main{bottom:14%}#hint{bottom:5%}}
+@media(max-height:450px){header{top:1%}#history{font-size:12px;height:36px;padding:0 11px}main{bottom:15%}#hint{bottom:2%;padding:.35em 1em}.result canvas{width:25dvh}.rows{max-height:43dvh}}
+@media(prefers-reduced-motion:reduce){*,*:after{transition:none!important;animation:none!important}.picked .lid{opacity:0}.picked:after{opacity:1}.fly{transform:translateY(-118%)}}
+</style></head><body>
+<img id="bg" src="{{image-1}}" alt="">
+<img hidden id="box" src="{{image-2}}" alt=""><img hidden id="lid" src="{{image-3}}" alt=""><img hidden id="prizes" src="{{image-4}}" alt="">
+<header><span>✦　MERRY CHRISTMAS　✦</span><h1>圣诞惊喜夜</h1></header>
+<button id="history"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2 8h20v5H2zM4 13v8h16v-8M12 8v13M12 8C1 8 6-4 12 8C18-4 23 8 12 8Z"/></svg>我的礼物</button>
+<main id="stage"></main><div id="hint" role="status">点击礼盒，拆开惊喜</div>
+<dialog id="pop" aria-labelledby="heading"><button id="close" aria-label="关闭">×</button><h2 id="heading"></h2><section id="list"></section><div id="note"></div><button id="done">返回</button></dialog>
+<script>const $=id=>document.getElementById(id),pop=$('pop'),historyBtn=$('history'),list=$('list'),names=['雪人水晶球','圣诞泰迪熊','糖霜姜饼屋','圣诞金铃','金角小驯鹿','冰晶雪花吊坠'],memory=new Map(),prefix='snow-gift-v1:';
+let busy=false,origin,last=-Infinity;
+const now=()=>performance.now();
+document.addEventListener('pointerdown',()=>{if(busy||now()-last<380)last=now()},true);
+document.addEventListener('keydown',e=>{if(e.repeat&&['Enter',' '].includes(e.key))e.preventDefault()},true);
+function allow(e){return !busy&&(!e.detail||now()-last>=380)}
+function show(title,again){
+$('heading').textContent=title;$('done').textContent=again?'再抽一次':'返回';
+pop.showModal();last=now();$('done').focus()
+}
+function closePop(){pop.close();last=now();origin.focus()}
+pop.oncancel=e=>{e.preventDefault();closePop()};
+$('done').onclick=$('close').onclick=e=>{if(allow(e))closePop()};
+historyBtn.onclick=e=>{
+if(!allow(e)||pop.open)return;origin=historyBtn;list.replaceChildren();list.className='rows';$('note').textContent='';
+try{for(let j=0;j<localStorage.length;j++){
+let k=localStorage.key(j);if(!k?.startsWith(prefix))continue;
+try{let {i,t}=JSON.parse(localStorage.getItem(k));if(Number.isInteger(i)&&names[i]&&Number.isSafeInteger(t)&&t>0&&t<8640000000000000)memory.set(k,{i,t})}catch{$('note').textContent='部分记录无法读取'}
+}}catch{$('note').textContent='仅显示本页记录'}
+for(let {i,t} of [...memory.values()].sort((a,b)=>b.t-a.t)){
+let row=document.createElement('div'),date=document.createElement('small');date.textContent=new Date(t).toLocaleString('zh-CN',{hour12:false});row.append(prize(i),names[i],date);list.append(row)}
+if(!memory.size)list.textContent='还没有礼物，快去挑一盒吧！';show('我的礼物',false);list.scrollTop=0
+};
+function draw(e){
+if(!allow(e)||pop.open)return;
+busy=true;origin=e.currentTarget;
+let i=Math.floor(Math.random()*6),t=Date.now(),key=prefix+t+'-'+Math.random().toString(36).slice(2);
+let gift=prize(i);gift.className='fly';origin.append(gift);origin.classList.add('picked');document.body.classList.add('opening');$('hint').textContent='正在拆礼盒…';
+const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+if(!reduced)burst(origin);
+setTimeout(()=>{
+memory.set(key,{i,t});$('note').textContent='虚拟奖品 · 已收进我的礼物';
+try{localStorage.setItem(key,JSON.stringify({i,t}))}catch{$('note').textContent='虚拟奖品 · 记录仅保留在当前页面'}
+list.className='result';list.replaceChildren(prize(i),names[i]);show('恭喜获得',true);
+gift.remove();origin.querySelectorAll('i').forEach(x=>x.remove());origin.classList.remove('picked');document.body.classList.remove('opening');$('hint').textContent='点击礼盒，拆开惊喜';busy=false
+},reduced?650:1520)
+}
+function crop(id,i){
+let src=$(id),c=document.createElement('canvas');
+function paint(){let s=src.naturalWidth/3;c.width=c.height=s;c.getContext('2d').drawImage(src,i%3*s,Math.floor(i/3)*s,s,s,0,0,s,s)}
+if(src.naturalWidth)paint();else src.addEventListener('load',paint,{once:true});return c
+}
+function prize(i){return crop('prizes',i)}
+function burst(b){
+for(let j=0;j<24;j++){
+let p=document.createElement('i');p.textContent='✦';p.style.cssText='--x:'+((Math.random()-.5)*2*b.offsetWidth)+'px;--y:'+(-Math.random()*1.6*b.offsetWidth)+'px;font-size:'+(8+Math.random()*15)+'px;animation-delay:'+(0.35+Math.random()*.23)+'s';b.append(p)}
+}
+[[24.37,-16.53,42.76],[24.37,-16.53,42.96],[24.57,-15.95,43.15]].forEach(([y,l,r],i)=>{
+let b=document.createElement('button');b.className='gift';b.setAttribute('aria-label','打开'+['红色','冰蓝色','绿色'][i]+'礼盒');b.style.cssText='--dir:'+(i===2?-1:1)+';--rim:'+r+'%';
+for(let [id,x,t,w] of [['box',5.39,y,89.22],['lid',1.47,l,97.07]]){
+let c=crop(id,i);c.className=id;c.style.cssText='left:'+x+'%;top:'+t+'%;width:'+w+'%;height:'+w+'%';b.append(c)}
+b.onclick=draw;$('stage').append(b)
+})
+</script></body></html>

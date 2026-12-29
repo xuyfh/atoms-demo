@@ -382,14 +382,22 @@ try {
   await page.keyboard.press('Escape')
   console.log('PASS · 续改、手动编辑和克隆后保留原图分格，替换图不沿用旧信息，不复制执行记录')
 
-  // Four separate jobs start together. Their images can arrive in any order.
+  // The two side extensions are merged into one panoramic background layer.
   const splitLayers = [
     layers[0],
     { ...layers[1], layer: 'boxes', name: '礼盒盒身' },
     { ...layers[1], id: 'image-3', layer: 'lids', name: '独立盒盖' },
     { ...layers[2], id: 'image-4' },
   ]
-  const pieces = [{ src, width: 8, height: 6 }, props, await paint(8, '#34a453ff'), prizes]
+  const panorama = await sharp({ create: { width: 960, height: 270, channels: 3, background: '#1d3855' } })
+    .webp()
+    .toBuffer()
+  const pieces = [
+    { src: 'data:image/webp;base64,' + panorama.toString('base64'), width: 960, height: 270 },
+    props,
+    await paint(8, '#34a453ff'),
+    prizes,
+  ]
   const split = await start()
   split.write(plan() + begin() + splitLayers.map((layer, i) => layerStep(i, 'running', layer)).join(''))
   await gallery.locator('.artwork-pending').nth(3).waitFor()
@@ -404,8 +412,17 @@ try {
     await gallery.getByRole('button', { name: '查看大图 · ' + splitLayers[i].name }).waitFor()
     assert.equal(await gallery.locator('.artwork-pending').count(), 3 - index)
   }
+  async function checkPanorama(image) {
+    const details = await image.evaluate(async (el) => {
+      await el.decode()
+      return [el.naturalWidth, el.naturalHeight, getComputedStyle(el).objectFit]
+    })
+    assert.deepEqual(details, [960, 270, 'contain'])
+  }
+  await checkPanorama(timeline.locator('[data-layer=background] summary img'))
   async function checkPair(panel) {
     assert.ok(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth))
+    await checkPanorama(panel.locator('[data-layer=background] img'))
     const tile = (layer) =>
       panel
         .locator('[data-layer=' + layer + '] img')
@@ -425,6 +442,11 @@ try {
   await page.setViewportSize({ width: 320, height: 568 })
   await button('作品').click()
   await checkPair(gallery)
+  await gallery.getByRole('button', { name: '查看大图 · 场景背景' }).click()
+  const full = page.getByRole('dialog', { name: '场景背景' })
+  await checkPanorama(full.getByRole('img', { name: '场景背景' }))
+  assert.ok(await full.evaluate((el) => el.scrollWidth <= el.clientWidth))
+  await page.keyboard.press('Escape')
   for (const i of [1, 2]) {
     const { name, id } = splitLayers[i]
     await gallery.getByRole('button', { name: '查看大图 · ' + name }).click()
@@ -468,7 +490,7 @@ try {
   await page.setViewportSize({ width: 1440, height: 860 })
   await page.getByLabel('搜索素材').fill('盒盖')
   assert.equal(await assets.locator('.asset-card').count(), 1)
-  console.log('PASS · 四图乱序到达，盒盖和盒身在预览与交付后上下对应，分别下载透明单格')
+  console.log('PASS · 32∶9 全景在预览和素材中完整显示，盒盖与盒身上下对应，分别下载透明单格')
 
   const first = await start()
   first.write(plan() + begin())

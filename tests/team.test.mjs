@@ -6,6 +6,8 @@ import test from 'node:test'
 import { createTeam } from '../server/team.mjs'
 import { forward, openChannel } from '../server/team-channel.mjs'
 import { pairPlacement } from '../server/scene.mjs'
+import { artRequest, generateImage } from '../server/codex-image.mjs'
+import sharp from 'sharp'
 
 const [mike, emma, bob, alex] = ['PRIVATE-root', 'PRIVATE-1', 'PRIVATE-2', 'PRIVATE-3']
 const brief = '请创建计数器。PRIVATE-brief'
@@ -584,6 +586,74 @@ const pixels = {
 }
 const withImages = (...sources) =>
   page.replace('<body>', '<body>' + sources.map((src) => '<img src="' + src + '">').join(''))
+
+test('a split scene expands its own centre in parallel, exposing only the finished four layers', async (t) => {
+  const png = (width, background) =>
+    sharp({ create: { width, height: 90, channels: 3, background } })
+      .png()
+      .toBuffer()
+  const center = await png(160, '#283956')
+  const panel = await png(135, '#476598')
+  const pending = Promise.withResolvers()
+  const refs = []
+  const request = async (prompt, signal, layer, ref) => {
+    signal.throwIfAborted()
+    if (!ref) return center
+    refs.push({ prompt, layer, ref })
+    if (refs.length === 2) pending.resolve()
+    await pending.promise
+    return panel
+  }
+  const { steps, send } = await imageTeam(t, async (prompt, budget, signal, spec, panorama) => {
+    if (spec.layer === 'background') return generateImage(prompt, budget, signal, spec, panorama, request)
+    assert.equal(panorama, undefined)
+    return pixels[spec.layer]
+  })
+  const reply = await send({ _meta: { threadId: alex }, name: 'generate_scene', arguments: separate })
+  assert.equal(reply.isError, false)
+  assert.equal(reply.content.filter((c) => c.type === 'image').length, 4)
+  assert.equal(refs.length, 2)
+  assert.deepEqual(
+    refs.map((r) => r.layer.side),
+    ['left', 'right'],
+  )
+  assert.notDeepEqual(refs[0].ref, refs[1].ref)
+  for (const { prompt, layer, ref } of refs) {
+    assert.ok(prompt.includes(separate.style))
+    assert.match(artRequest(prompt, layer), /IMAGE EDIT/)
+    assert.equal((await sharp(ref).metadata()).width, 135)
+  }
+  const done = steps.filter((s) => s.status === 'done')
+  const image = done.find((s) => s.image?.layer === 'background')
+  assert.deepEqual([image.image.width, image.image.height], [320, 90])
+  assert.match(image.detail, /32∶9/)
+  assert.deepEqual(
+    done.filter((s) => s.kind === 'tool').map((s) => s.title),
+    ['向左扩图', '向右扩图', '合成全景背景'],
+  )
+  assert.doesNotMatch(JSON.stringify(steps), /808080|reference\.png|visualBrief/)
+})
+
+test('failed outpainting reports the retained centre and never publishes half a panorama', async (t) => {
+  const center = await sharp({ create: { width: 160, height: 90, channels: 3, background: '#283956' } })
+    .png()
+    .toBuffer()
+  const { steps, send } = await imageTeam(t, (prompt, budget, signal, spec, panorama) => {
+    if (spec.layer !== 'background') return pixels[spec.layer]
+    return generateImage(prompt, budget, signal, spec, panorama, async (_prompt, _signal, layer, ref) => {
+      if (layer.side === 'left') throw Error('PRIVATE job')
+      return ref || center
+    })
+  })
+  const reply = await send({ _meta: { threadId: alex }, name: 'generate_scene', arguments: separate })
+  assert.equal(reply.isError, false)
+  const background = steps.find((s) => s.status === 'done' && s.image?.layer === 'background')
+  assert.equal(background.image.width, 160)
+  assert.match(background.detail, /保留中央原图/)
+  assert.ok(steps.some((s) => s.title === '向左扩图' && s.status === 'failed'))
+  assert.ok(!steps.some((s) => s.title === '合成全景背景'))
+  assert.doesNotMatch(JSON.stringify([steps, reply]), /PRIVATE job/)
+})
 
 // Keep every worker pending until the test explicitly settles its layer.
 // A serial implementation must fail the concurrency assertion, never hang teardown.
