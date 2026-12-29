@@ -100,8 +100,13 @@ async function input(req) {
   if (data === undefined) {
     data = await readJson(req.iterator({ destroyOnReturn: false }), MAX_REQUEST, invalid)
   }
-  const { prompt, previous = '', variant, provider } = data ?? {}
+  const { prompt, previous = '', variant, provider, team = false, recipient } = data ?? {}
   if (provider !== undefined && provider !== 'codex') throw new RequestError(400, '不支持的生成方式。')
+  if (typeof team !== 'boolean') throw new RequestError(400, '团队模式开关必须是布尔值。')
+  if (team && provider !== 'codex') throw new RequestError(400, '团队模式仅支持本机 Codex CLI。')
+  if (recipient !== undefined && (!team || !['mike', 'emma', 'bob', 'alex'].includes(recipient))) {
+    throw new RequestError(400, '请先开启团队模式并选择有效成员。')
+  }
   if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 4000) {
     throw new RequestError(400, '请填写 1 到 4000 个字符的需求。')
   }
@@ -109,7 +114,7 @@ async function input(req) {
   if (typeof previous !== 'string' || Buffer.byteLength(previous) > MAX_HTML) {
     throw new RequestError(400, '上一版 HTML 格式有误或超过了 256 KiB。')
   }
-  return { prompt: prompt.trim(), previous, variant, provider }
+  return { prompt: prompt.trim(), previous, variant, provider, team, recipient }
 }
 
 // A quality check for repair feedback. Only the preview sandbox isolates generated code.
@@ -167,7 +172,7 @@ function unwrap(text) {
     .trim()
 }
 
-async function generate(config, { prompt, previous, variant }, signal, emit) {
+async function generate(config, { prompt, previous, variant, team, recipient }, signal, emit) {
   const model = variant === 'B' ? config.alternate : config.primary
   const messages = [{ role: 'system', content: buildPrompt(variant) }]
   if (previous) messages.push({ role: 'user', content: '待编辑旧版网页：\n' + previous })
@@ -177,7 +182,7 @@ async function generate(config, { prompt, previous, variant }, signal, emit) {
     signal.throwIfAborted()
     const html = unwrap(
       config.cli
-        ? await config.cli(messages, signal, previous, emit)
+        ? await config.cli(messages, signal, previous, emit, { team, recipient })
         : await complete(config, model, messages, signal),
     )
     signal.throwIfAborted()
@@ -201,6 +206,8 @@ async function generate(config, { prompt, previous, variant }, signal, emit) {
 
   const first = await attempt(1)
   if (!first.problem) return { html: first.html, model }
+  // A second team run would incur another round of multi-agent usage.
+  if (team) throw new RequestError(502, '团队交付的网页未通过检查。' + first.problem + '可切回单人模式重试。')
   if (first.html && !first.oversized) messages.push({ role: 'assistant', content: first.html })
   messages.push({ role: 'user', content: first.problem + '请修复并重新输出完整的单个 HTML 文件。' })
   const repair = { id: 'api-repair', kind: 'repair', title: '自动修复网页', at: Date.now() }
@@ -230,18 +237,21 @@ function localRequest(req) {
   )
 }
 
-async function run(req, res, config, cli) {
+async function run(req, res, config, cli, teamAvailable) {
   const request = await input(req)
   if (request.provider === 'codex') {
     if (
       !cli ||
-      !localRequest(req) ||
       req.headers.origin !== 'http://' + req.headers.host ||
       req.headers['sec-fetch-site'] !== 'same-origin'
     ) {
       throw new RequestError(403, '请从本机 Codex 工作台发起请求。')
     }
-    config = { primary: 'Codex CLI', alternate: 'Codex CLI', cli }
+    if (request.team && !teamAvailable) {
+      throw new RequestError(503, '当前 Codex CLI 不支持团队模式，请切回单人模式。')
+    }
+    const model = request.team ? 'Codex CLI · 团队' : 'Codex CLI'
+    config = { primary: model, alternate: model, cli }
   }
   if (!config) throw new RequestError(503, '尚未配置在线模型，请使用本地模式。')
   if (res.destroyed) return
@@ -250,7 +260,7 @@ async function run(req, res, config, cli) {
   if (active >= 4 || starts.length >= 12) throw new RequestError(429, '生成请求较多，请稍后再试。')
 
   const client = new AbortController()
-  const timeout = AbortSignal.timeout(config.cli ? 600_000 : 90_000)
+  const timeout = AbortSignal.timeout(request.team ? 900_000 : config.cli ? 600_000 : 90_000)
   const signal = AbortSignal.any([client.signal, timeout])
   const cancel = () => client.abort()
   res.once('close', cancel)
@@ -263,9 +273,18 @@ async function run(req, res, config, cli) {
     if (stream) stream({ type: 'result', ...result })
     else respond(res, 200, result)
   } catch (error) {
-    if (timeout.aborted) error = new RequestError(504, '生成超时，请精简需求后重试。')
+    if (timeout.aborted)
+      error = new RequestError(
+        504,
+        request.team ? '团队协作超时，请精简需求或切回单人模式重试。' : '生成超时，请精简需求后重试。',
+      )
     else if (config.cli && !(error instanceof RequestError))
-      error = new RequestError(502, 'Codex 生成失败，请检查 CLI 登录、网络和额度。')
+      error = new RequestError(
+        502,
+        request.team
+          ? '团队协作未完成，请检查本机 Codex 登录、网络和额度，或切回单人模式。'
+          : 'Codex 生成失败，请检查 CLI 登录、网络和额度。',
+      )
     if (!stream) throw error
     stream({ type: 'error', error: error.message })
   } finally {
@@ -274,7 +293,7 @@ async function run(req, res, config, cli) {
   }
 }
 
-export async function handleApi(req, res, cli) {
+export async function handleApi(req, res, cli, teamAvailable = false) {
   const path = req.url.split('?')[0]
   if (path !== '/api/config' && path !== '/api/generate') return false
   try {
@@ -284,16 +303,19 @@ export async function handleApi(req, res, cli) {
       throw new RequestError(405, '请求方式不支持。')
     }
     const config = settings()
+    const localCli = typeof cli === 'function' && localRequest(req) ? cli : undefined
+    const canTeam = !!localCli && teamAvailable === true
     if (expected === 'GET') {
       const models = config ? [...new Set([config.primary, config.alternate])] : []
       respond(res, 200, {
         available: !!config,
         models,
-        ...(cli && localRequest(req) ? { codex: true } : {}),
+        ...(localCli ? { codex: true } : {}),
+        ...(canTeam ? { team: true } : {}),
       })
     } else {
       checkOrigin(req)
-      await run(req, res, config, cli)
+      await run(req, res, config, localCli, canTeam)
     }
   } catch (error) {
     if (!req.complete) req.resume()

@@ -13,9 +13,12 @@ import {
   Play,
   Square,
   SquareTerminal,
+  UsersRound,
   Wrench,
 } from 'lucide-react'
 import type { Run, Step } from './model'
+import { members, type Actor } from './team'
+import { MemberFace } from './TeamFaces'
 import './timeline.css'
 
 type Props = {
@@ -44,6 +47,7 @@ const icons = {
   generate: CodeXml,
   check: MonitorCheck,
   repair: Wrench,
+  delegate: UsersRound,
 }
 
 function duration(ms: number) {
@@ -69,25 +73,39 @@ function Elapsed({ run, position }: { run: Run; position?: number }) {
   )
 }
 
-function groupSteps(steps: Step[]) {
+function groupSteps(steps: Step[], team: boolean) {
   const groups: Step[][] = []
   for (const step of steps) {
     const last = groups.at(-1)
-    if (last?.[0].kind === step.kind && step.kind !== 'message') last.push(step)
+    // Only consecutive events share a turn, so overlapping assignments retain their start order.
+    if (last && (team ? last[0].actor === step.actor : last[0].kind === step.kind && step.kind !== 'message'))
+      last.push(step)
     else groups.push([step])
   }
   return groups
 }
 
+function headlineFor(steps: Step[]) {
+  return (
+    steps.find((step) => step.status === 'running') ??
+    steps.find((step) => step.status !== 'done') ??
+    steps[0]
+  )
+}
+
 function StepGroup({ steps }: { steps: Step[] }) {
   const first = steps[0]
-  if (first.kind === 'message') return <li className="timeline-message">{first.title}</li>
+  if (first.kind === 'message')
+    return (
+      <li className="timeline-message" data-step-id={first.id} data-kind="message">
+        {first.title}
+      </li>
+    )
   const Icon = icons[first.kind]
-  const headline =
-    steps.find((step) => step.status === 'running') ?? steps.find((step) => step.status !== 'done') ?? first
+  const headline = headlineFor(steps)
   const status = headline.status
   return (
-    <li data-status={status}>
+    <li data-status={status} data-kind={first.kind} data-step-id={first.id}>
       <details className="timeline-action">
         <summary>
           <Icon aria-hidden="true" />
@@ -112,6 +130,68 @@ function StepGroup({ steps }: { steps: Step[] }) {
           </div>
         ))}
       </details>
+    </li>
+  )
+}
+
+function actorName(actor?: Actor) {
+  return actor ? members[actor].name : '系统检查'
+}
+
+function TeamStatus({ run }: { run: Run }) {
+  const participants = [...new Set(run.steps.flatMap((step) => (step.actor ? [step.actor] : [])))]
+  const pending = run.steps.filter((step) => step.status === 'running')
+  // The parent CLI turn can span the lifetime of several parallel tasks.
+  const work = pending.filter((step) => step.kind !== 'session' && step.kind !== 'generate')
+  const current = [...new Set((work.length ? work : pending).map((step) => step.actor))]
+  const active = run.status === 'running' && current.length > 0
+  const names = active ? current.map(actorName).join('、') : '团队协作'
+  const status =
+    run.status === 'running' ? (current.length > 1 ? '并行工作中' : '工作中') : states[run.status].label
+  return (
+    <div className="team-status" data-status={run.status}>
+      <div className="team-portraits" aria-hidden="true">
+        {participants.map((actor) => (
+          <span key={actor} title={actorName(actor)} data-active={active && current.includes(actor)}>
+            <MemberFace actor={actor} />
+          </span>
+        ))}
+      </div>
+      <strong title={names}>{names}</strong>
+      <span className="timeline-state">{status}</span>
+    </div>
+  )
+}
+
+function TeamTurn({ steps }: { steps: Step[] }) {
+  const [open, setOpen] = useState(true)
+  const contentId = useId()
+  const { actor } = steps[0]
+  const count = steps.filter((step) => step.kind !== 'message').length
+  const { status } = headlineFor(steps)
+  const Icon = states[status].icon
+  return (
+    <li className="team-turn" data-actor={actor ?? 'system'} data-status={status}>
+      <button
+        className="team-turn-toggle"
+        aria-expanded={open}
+        aria-controls={contentId}
+        onClick={() => setOpen(!open)}
+      >
+        {actor ? <MemberFace actor={actor} /> : <MonitorCheck aria-hidden="true" className="team-system" />}
+        <b>{actorName(actor)}</b>
+        {actor && <span className="team-role">{members[actor].role}</span>}
+        <span className="team-turn-state">
+          {!!count && count + ' 步'}
+          <Icon aria-label={states[status].label} />
+        </span>
+        <ChevronDown aria-hidden="true" />
+      </button>
+      <ol id={contentId} className="timeline-steps" hidden={!open}>
+        {steps.map((step) => (
+          <StepGroup key={step.id} steps={[step]} />
+        ))}
+      </ol>
     </li>
   )
 }
@@ -155,7 +235,11 @@ export function Timeline({ runs, model, live, selected, initiallyOpen, onResize,
     return () => clearInterval(timer)
   }, [playing, source, recorded])
   useEffect(() => {
-    if (playing) root.current?.querySelector('li:last-child')?.scrollIntoView({ block: 'nearest' })
+    if (playing) {
+      const last = root.current?.querySelector('.timeline-body > ol > li:last-child')
+      const tail = last?.querySelector('ol:not([hidden]) > li:last-child') ?? last
+      tail?.scrollIntoView({ block: 'nearest' })
+    }
   }, [playing, run?.steps.length])
   useEffect(() => select(selected), [selected])
   useEffect(() => {
@@ -168,16 +252,23 @@ export function Timeline({ runs, model, live, selected, initiallyOpen, onResize,
   if (!run) return null
   const agent = run.model ?? model
   const isCodex = agent === 'Codex CLI' || agent === 'Codex CLI · 回放'
+  const team = run.steps.some((step) => step.actor)
   const Status = states[run.status].icon
   const count = run.steps.filter(
     (step) => step.kind !== 'message' && (step.status === 'done' || step.status === 'failed'),
   ).length
   return (
-    <div className="timeline" ref={root} data-playing={playing} data-recorded={recorded}>
+    <div className="timeline" ref={root} data-playing={playing} data-recorded={recorded} data-team={team}>
       <div className="timeline-agent">
-        <img src="./engineer.svg" alt="" />
-        <b title={agent}>{isCodex ? 'Alex' : agent}</b>
-        <span>工程师</span>
+        {team ? (
+          <TeamStatus run={run} />
+        ) : (
+          <>
+            <img src="./engineer.svg" alt="" />
+            <b title={agent}>{isCodex ? 'Alex' : agent}</b>
+            <span>工程师</span>
+          </>
+        )}
         {isCodex && <small className="timeline-source">{agent}</small>}
         {recorded && source.ended && (
           <button
@@ -204,10 +295,11 @@ export function Timeline({ runs, model, live, selected, initiallyOpen, onResize,
               <button
                 key={item.variant}
                 aria-label={'查看方案 ' + item.variant + ' 的执行过程'}
-                aria-pressed={item === run}
+                aria-pressed={item === source}
                 title={'方案 ' + item.variant + ' · ' + states[item.status].label}
                 data-status={item.status}
                 onClick={() => {
+                  seek(undefined)
                   select(item.variant)
                   setOpen(true)
                 }}
@@ -239,9 +331,13 @@ export function Timeline({ runs, model, live, selected, initiallyOpen, onResize,
           <Elapsed run={run} position={position} />
         </div>
         <ol className="timeline-steps" id={contentId} hidden={!expanded} key={run.variant}>
-          {groupSteps(run.steps).map((steps) => (
-            <StepGroup key={steps[0].id} steps={steps} />
-          ))}
+          {groupSteps(run.steps, team).map((steps) =>
+            team ? (
+              <TeamTurn key={steps[0].id} steps={steps} />
+            ) : (
+              <StepGroup key={steps[0].id} steps={steps} />
+            ),
+          )}
         </ol>
       </div>
     </div>

@@ -12,10 +12,12 @@ const types = {
   '.svg': 'image/svg+xml',
 }
 let cli
+let teamAvailable = false
 if (process.argv.includes('--codex')) {
-  const { codex, loggedIn } = await import('./codex.mjs')
+  const { codex, loggedIn, supportsTeam } = await import('./codex.mjs')
   if (!(await loggedIn())) throw Error('请先安装 Codex CLI，运行 codex login 登录，再启动本机工作台。')
   cli = codex
+  teamAvailable = await supportsTeam().catch(() => false)
 }
 const host = cli ? '127.0.0.1' : process.env.HOST || '127.0.0.1'
 const port = Number(process.env.PORT || 4173)
@@ -27,7 +29,7 @@ createServer(async (req, res) => {
       res.setHeader('Cross-Origin-Resource-Policy', 'same-origin')
       if (req.headers.host !== '127.0.0.1:' + port) return res.writeHead(403).end()
     }
-    if (await handleApi(req, res, cli)) return
+    if (await handleApi(req, res, cli, teamAvailable)) return
     if (!['GET', 'HEAD'].includes(req.method)) return res.writeHead(405).end()
     const pathname = new URL(req.url, 'http://localhost').pathname
     const file = resolve(root, pathname === '/' ? 'index.html' : '.' + decodeURIComponent(pathname))

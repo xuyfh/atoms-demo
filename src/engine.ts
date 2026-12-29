@@ -1,5 +1,6 @@
 import { check } from './sandbox'
 import { buildPrompt } from './buildPrompt.mjs'
+import type { Actor } from './team'
 import { readGeneration, startStep, type Report } from './runs'
 import {
   type AppFile,
@@ -148,6 +149,8 @@ export const providers = {
   SiliconFlow: 'https://api.siliconflow.cn/v1/chat/completions',
 }
 export type Service = {
+  team?: boolean
+  recipient?: Actor
   repair?: boolean
   mode: Mode
   provider: keyof typeof providers
@@ -156,8 +159,8 @@ export type Service = {
   b: string
 }
 export const defaults: Service = { mode: 'local', provider: 'DeepSeek', key: '', a: 'deepseek-chat', b: '' }
-export type Capabilities = { models: string[]; codex: boolean }
-export const offline: Capabilities = { models: [], codex: false }
+export type Capabilities = { models: string[]; codex: boolean; team: boolean }
+export const offline: Capabilities = { models: [], codex: false, team: false }
 export async function config(): Promise<Capabilities> {
   if (location.hostname.endsWith('.github.io')) return offline
   try {
@@ -172,7 +175,7 @@ export async function config(): Promise<Capabilities> {
       body?.available === true && Array.isArray(body.models)
         ? body.models.filter((m: unknown): m is string => typeof m === 'string' && !!m.trim())
         : []
-    return { models, codex: body?.codex === true }
+    return { models, codex: body?.codex === true, team: body?.codex === true && body?.team === true }
   } catch {
     return offline
   }
@@ -198,7 +201,13 @@ async function remote(
         ],
         stream: false,
       }
-    : { prompt, variant, previous: source, provider: codex ? 'codex' : undefined }
+    : {
+        prompt,
+        variant,
+        previous: source,
+        provider: codex ? 'codex' : undefined,
+        ...(codex && service.team ? { team: true, recipient: service.recipient } : {}),
+      }
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
   if (direct) headers.Authorization = 'Bearer ' + service.key.trim()
   if (codex) headers.Accept = 'application/x-ndjson'
@@ -207,7 +216,10 @@ async function remote(
     method: 'POST',
     headers,
     body: JSON.stringify(body),
-    signal: AbortSignal.any([signal, AbortSignal.timeout(codex ? 630_000 : 105_000)]),
+    signal: AbortSignal.any([
+      signal,
+      AbortSignal.timeout(codex ? (service.team ? 930_000 : 630_000) : 105_000),
+    ]),
     redirect: 'error',
     credentials: 'omit',
   })

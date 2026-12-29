@@ -279,3 +279,140 @@
     font-size: 10px;
   }
 }
+
+.timeline[data-team='true'] .timeline-agent {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.team-status,
+.team-portraits,
+.team-turn-state {
+  display: flex;
+  align-items: center;
+}
+.team-status {
+  min-width: 0;
+  flex: 1 1 192px;
+  gap: 7px;
+}
+.team-status strong {
+  min-width: 0;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 600;
+  color: #424349;
+}
+.team-status .timeline-state {
+  white-space: nowrap;
+}
+.team-portraits span {
+  display: flex;
+  border-radius: 50%;
+  border: 2px solid var(--sheet);
+}
+.team-portraits span + span {
+  margin-left: -9px;
+}
+.team-portraits span[data-active='true'] {
+  z-index: 1;
+  border-color: var(--violet);
+}
+.team-portraits img {
+  width: 24px;
+  height: 24px;
+}
+.timeline[data-team='true'] .timeline-body {
+  margin-left: 0;
+}
+.timeline[data-team='true'] .timeline-overview {
+  margin: 3px 0 0;
+}
+.timeline-steps > .team-turn {
+  padding-left: 0;
+  margin-top: 13px;
+}
+.timeline-steps > .team-turn::before,
+.timeline-steps > .team-turn::after {
+  display: none;
+}
+.team-turn-toggle {
+  width: 100%;
+  min-width: 0;
+  padding: 3px 4px 3px 0;
+  color: #686971;
+  font-size: 14px;
+  border-radius: 9px;
+  gap: 8px;
+}
+.team-turn-toggle:hover {
+  background: #00000005;
+}
+.team-turn-toggle img,
+.team-turn-toggle .team-system {
+  width: 27px;
+  height: 27px;
+  border-radius: 50%;
+}
+.team-turn-toggle .team-system {
+  background: #e8e8ec;
+  padding: 5px;
+}
+.team-turn-toggle b {
+  font-weight: 500;
+  color: #45464e;
+}
+.team-role {
+  font-weight: 400;
+  font-size: 13px;
+  border-left: 1px solid #d9d9de;
+  line-height: 1;
+  padding-left: 8px;
+}
+.team-turn-state {
+  margin-left: auto;
+  gap: 5px;
+  font-weight: 400;
+  font-size: 12px;
+}
+.team-turn-toggle svg {
+  width: 15px;
+  height: 15px;
+}
+.team-turn-toggle[aria-expanded='true'] > svg:last-child {
+  transform: rotate(180deg);
+}
+.team-turn[data-status='running'] .team-turn-state {
+  color: var(--violet);
+}
+.team-turn[data-status='failed'] .team-turn-state {
+  color: #a14024;
+}
+.team-turn .timeline-steps {
+  margin: 5px 0 0 5px;
+}
+.team-turn .timeline-steps li::before {
+  box-shadow: 0 0 0 3px var(--sheet);
+}
+.team-turn [data-kind='delegate'] summary > svg {
+  color: var(--violet);
+}
+.team-turn .timeline-action .timeline-detail {
+  line-height: 1.7;
+  font-size: 13px;
+}
+@container (max-width: 380px) {
+  .timeline[data-team='true'] .timeline-source {
+    display: none;
+  }
+  .team-portraits img {
+    width: 21px;
+    height: 21px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .team-turn[data-status='running'] .team-turn-state svg {
+    animation: spin 1.25s linear infinite;
+  }
+}

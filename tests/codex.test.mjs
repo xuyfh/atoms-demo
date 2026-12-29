@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer, request } from 'node:http'
 import { once } from 'node:events'
-import { applyEdits } from '../server/codex.mjs'
+import { applyEdits } from '../server/page-actions.mjs'
 import { handleApi } from '../server/api.mjs'
 
 const html =

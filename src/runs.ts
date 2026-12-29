@@ -1,4 +1,5 @@
 import { runStates, stepKinds, type Run, type Step, type Variant, uid } from './model'
+import { isActor } from './team'
 
 export type Report = (step: Step) => void
 const invalid = '执行记录不完整，请重试。'
@@ -6,8 +7,10 @@ const invalid = '执行记录不完整，请重试。'
 // Treat transport frames as untrusted and persist only the display fields.
 function parseStep(raw: unknown): Step {
   if (!raw || typeof raw !== 'object') throw Error(invalid)
-  const { id, kind, title, detail, status, at, ended } = raw as Partial<Step>
+  const { id, kind, title, detail, status, at, ended, actor } = raw as Partial<Step>
   if (
+    (actor !== undefined && !isActor(actor)) ||
+    (kind === 'delegate' && !actor) ||
     typeof id !== 'string' ||
     !id ||
     !kind ||
@@ -21,7 +24,7 @@ function parseStep(raw: unknown): Step {
     (ended !== undefined && !Number.isFinite(ended))
   )
     throw Error(invalid)
-  return { id, kind, title, detail, status, at, ended }
+  return { id, kind, title, detail, status, at, ended, actor }
 }
 
 export async function readGeneration(response: Response, report: Report) {

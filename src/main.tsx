@@ -20,6 +20,8 @@ import { loadProjects, saveProject, removeProject, inheritState } from './store'
 import { Workspace, type View } from './Workspace'
 import { Chat } from './Chat'
 import { Settings, HistoryList, Projects, Dialog } from './Dialogs'
+import { teamExample } from './examples/team'
+import type { Actor } from './team'
 import { coffeeExample, withRecording } from './examples/coffee'
 import './style.css'
 import { PublishDialog } from './PublishDialog'
@@ -76,7 +78,13 @@ function App() {
   const [collapsed, collapse] = useState(false)
   const [full, expand] = useState(false)
   const [pane, setPane] = useState<'chat' | 'work'>('work')
-  const [{ models, codex }, setCapabilities] = useState(offline)
+  const [{ models, codex, team: available }, setCapabilities] = useState(offline)
+  const [team, setTeamMode] = useState(false)
+  const [recipient, setRecipient] = useState<Actor>()
+  function setTeam(on: boolean) {
+    if (!on) setRecipient(undefined)
+    setTeamMode(on)
+  }
   const [selection, setService] = useState<Service | null>(null)
   const service = selection ?? defaults
   const [input, change] = useState('')
@@ -108,7 +116,8 @@ function App() {
   }
   useEffect(() => {
     const params = new URLSearchParams(location.search)
-    const useExample = params.get('example') === 'codex'
+    const example = params.get('example')
+    const useExample = example === 'team' ? teamExample : example === 'codex' ? coffeeExample : null
     const startHome = params.has('home')
     config().then((capabilities) => {
       setCapabilities(capabilities)
@@ -139,7 +148,7 @@ function App() {
             all.push(trip)
             saveProject(trip).catch(() => warn('示例仅在当前页面可用。'))
           }
-          const p = useExample ? coffeeExample(all) : draftProject(all)
+          const p = useExample ? useExample(all) : draftProject(all)
           setPane('chat')
           setProjects([p, ...all.filter((item) => item.id !== p.id)])
           persist(p)
@@ -157,7 +166,7 @@ function App() {
         }
       })
       .catch(() => {
-        setProjects([useExample ? coffeeExample() : startHome ? blank() : seed()])
+        setProjects([useExample ? useExample() : startHome ? blank() : seed()])
         status('no')
         warn('存储不可用，项目只能在当前页面使用。')
       })
@@ -204,6 +213,7 @@ function App() {
     requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus())
   }
   function reset() {
+    setRecipient(undefined)
     setBrief('')
     setTasks('pill')
     switchDesign(null)
@@ -222,6 +232,7 @@ function App() {
   }
   function create() {
     if (!file && !project.lastAttempt) {
+      setRecipient(undefined)
       setBrief('')
       close()
       setPane('chat')
@@ -341,6 +352,9 @@ function App() {
     const ctrl = new AbortController()
     controller.current = ctrl
     issue('')
+    const coordinated = team && available && service.mode === 'codex'
+    const agent = coordinated ? recipient : undefined
+    const provider = coordinated ? { ...service, team: true, recipient: agent } : service
     const variants = dual ? (['A', 'B'] as const) : (['A'] as const)
     const id = uid()
     const runs = variants.map((v, i) =>
@@ -350,21 +364,23 @@ function App() {
           ? (models[i] ?? models[0])
           : service.mode === 'direct' && v === 'B' && service.b.trim()
             ? service.b.trim()
-            : model,
+            : coordinated
+              ? 'Codex CLI · 团队'
+              : model,
       ),
     )
     // Each request owns its records. Only publish immutable snapshots to React.
     function publish(i: number, run: Run) {
       runs[i] = run
-      setAttempt({ prompt, originalRequest, id, runs: runs.slice() })
+      setAttempt({ prompt, originalRequest, recipient: agent, id, runs: runs.slice() })
     }
-    setAttempt({ prompt, originalRequest, id, runs: runs.slice() })
+    setAttempt({ prompt, originalRequest, recipient: agent, id, runs: runs.slice() })
     change('')
     try {
       const results = await Promise.allSettled(
         variants.map(async (variant, i) => {
           try {
-            const result = await generate(prompt, file, variant, dual, service, ctrl.signal, (step) =>
+            const result = await generate(prompt, file, variant, dual, provider, ctrl.signal, (step) =>
               publish(i, updateStep(runs[i], step)),
             )
             ctrl.signal.throwIfAborted()
@@ -393,6 +409,7 @@ function App() {
       const next = {
         prompt,
         originalRequest,
+        recipient: agent,
         id,
         runs,
         files,
@@ -408,11 +425,12 @@ function App() {
         active: project.versions.length,
         versions: [...project.versions, next],
       })
+      setRecipient(undefined)
       setView(files.length === 2 ? 'compare' : 'preview')
       setPane('work')
     } catch (err) {
       change(prompt)
-      update({ ...project, lastAttempt: { id, prompt, originalRequest, runs } })
+      update({ ...project, lastAttempt: { id, prompt, originalRequest, recipient: agent, runs } })
       if (!ctrl.signal.aborted) issue(errorText(err))
       setPane('chat')
     } finally {
@@ -575,6 +593,11 @@ function App() {
         <Chat
           key={'chat-' + project.id}
           projects={() => setModal('projects')}
+          {...{ available, team, setTeam, recipient, setRecipient }}
+          teamExample={() => {
+            open(teamExample(projects))
+            setPane('chat')
+          }}
           sample={() => {
             open(coffeeExample(projects))
             setPane('chat')
@@ -659,6 +682,7 @@ function App() {
         <Settings
           {...{ service, models, codex, close }}
           onSave={(s) => {
+            if (s.mode !== 'codex') setTeam(false)
             setService(s)
             try {
               // A direct API key is never persisted. Refresh returns it to offline mode.

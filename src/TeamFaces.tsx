@@ -1,3 +1,4 @@
+import type { Actor } from './team'
 const faces = [
   {
     tones: ['#ffd1a8', '#fff3bb', '#ff9b40', '#dc5817'],
@@ -81,6 +82,11 @@ const portraits = faces.map(({ tones: [sky, light, fur, shade], body, turn, deta
   </svg>`
   return 'data:image/svg+xml,' + encodeURIComponent(svg)
 })
+
+export function MemberFace({ actor }: { actor: Actor }) {
+  const index = { mike: 0, emma: 3, bob: 5, alex: 4 }[actor]
+  return <img src={portraits[index]} alt="" width={32} height={32} />
+}
 
 export function TeamFaces() {
   return (

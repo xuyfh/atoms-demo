@@ -6,6 +6,7 @@ import {
   House,
   Coffee,
   Folders,
+  UsersRound,
   Check,
   ChevronDown,
   CircleAlert,
@@ -29,11 +30,13 @@ import {
 import { Timeline } from './Timeline'
 import { Menu } from './Menu'
 import { TeamFaces } from './TeamFaces'
+import { TeamMenu, TeamPicker, TeamStrip, type TeamControls } from './TeamPicker'
+import { isActor, members, type Actor } from './team'
 import { Plan, shouldClarify } from './Plan'
 import type { DesignMode, DesignTarget } from './design'
 import { current, kinds, ideas, labels, type Attempt, type Project, type Revision, type Mode } from './model'
 const Themes = lazy(() => import('./Themes').then((m) => ({ default: m.Themes })))
-interface Props {
+interface Props extends TeamControls {
   project: Project
   open: (i: number) => void
   clone: (i: number) => void
@@ -69,7 +72,15 @@ interface Props {
   toggle: () => void
   showHistory: () => void
 }
-function Prompt({ text, originalRequest }: { text: string; originalRequest?: string }) {
+function Prompt({
+  text,
+  originalRequest,
+  recipient,
+}: {
+  text: string
+  originalRequest?: string
+  recipient?: Actor
+}) {
   const [copied, copy] = useState(false)
   const label = originalRequest || text
   async function copyText() {
@@ -96,6 +107,7 @@ function Prompt({ text, originalRequest }: { text: string; originalRequest?: str
           {copied ? <Check /> : <Copy />}
         </button>
         <div className="bubble" ref={ref}>
+          {isActor(recipient) && <span className="prompt-recipient">@{members[recipient].name} </span>}
           {label.length > 100 ? (
             <details>
               <summary>{label.slice(0, 34)}…</summary>
@@ -139,7 +151,7 @@ function Message({
   const file = rev.files[rev.chosen]
   return (
     <article data-current={active}>
-      <Prompt text={rev.prompt} originalRequest={rev.originalRequest} />
+      <Prompt text={rev.prompt} originalRequest={rev.originalRequest} recipient={rev.recipient} />
       {rev.runs?.length ? (
         <Timeline
           runs={rev.runs}
@@ -200,6 +212,12 @@ export function Chat({
   setBrief,
   projects,
   sample,
+  available,
+  team,
+  setTeam,
+  teamExample,
+  recipient,
+  setRecipient,
   open,
   clone,
   tasks,
@@ -243,6 +261,26 @@ export function Chat({
   const file = current(project)
   const theme = design === 'theme' && !!file
   const landing = home && !brief
+  const ready = mode === 'codex' && available
+  const controls: TeamControls = {
+    available: ready,
+    team: ready && team,
+    teamExample,
+    recipient: ready && team ? recipient : undefined,
+    setRecipient,
+    setTeam: (on) => {
+      if (busy || (on && !ready)) return
+      setTeam(on)
+      box.current?.focus()
+    },
+  }
+  const usage = controls.team
+    ? (dual ? '两支团队 · ' : '') + '额外使用本机额度'
+    : mode === 'codex'
+      ? dual
+        ? '并行两版 · 使用本机额度'
+        : '使用本机额度'
+      : saved
   function fill(value: string) {
     clear()
     change(value)
@@ -333,7 +371,7 @@ export function Chat({
   const suggestions = [
     ...(mode !== 'local' && file
       ? [
-          project.example
+          project.example === 'coffee'
             ? { name: '保存冲煮记录', text: '增加冲煮记录，保存当前配方和日期，可再次载入或删除。' }
             : file.kind === 'travel'
               ? { name: '添加每日预算', text: '为每一天增加预算和可编辑的花费，合计并提示超支。' }
@@ -371,6 +409,10 @@ export function Chat({
             <button onClick={sample}>
               <Coffee />
               执行过程示例
+            </button>
+            <button onClick={teamExample}>
+              <UsersRound />
+              团队协作实例
             </button>
             <button onClick={configure}>
               <SlidersHorizontal />
@@ -456,7 +498,7 @@ export function Chat({
           ))}
           {brief && (
             <article>
-              <Prompt text={brief} />
+              <Prompt text={brief} recipient={controls.recipient} />
               <Plan
                 key={brief}
                 prompt={brief}
@@ -478,7 +520,11 @@ export function Chat({
           )}
           {pending && !brief && (
             <article key={pending.id}>
-              <Prompt text={pending.prompt} originalRequest={pending.originalRequest} />
+              <Prompt
+                text={pending.prompt}
+                originalRequest={pending.originalRequest}
+                recipient={pending.recipient}
+              />
               <Timeline
                 runs={pending.runs}
                 model={model}
@@ -497,12 +543,15 @@ export function Chat({
       </div>
       <div className="compose">
         {brief && (
-          <div className="plan-bar">
-            <button className="model" aria-label="选择模型" onClick={configure}>
-              {model}
-              <ChevronDown />
-            </button>
-            <small>确认后才开始生成</small>
+          <div className="plan-mode">
+            {controls.team && <TeamStrip {...controls} />}
+            <div className="plan-bar">
+              <button className="model" aria-label="选择模型" onClick={configure}>
+                {model}
+                <ChevronDown />
+              </button>
+              <small>{controls.team ? '团队模式 · ' + usage : '单人模式 · 确认后构建'}</small>
+            </div>
           </div>
         )}
         {!brief && (
@@ -562,9 +611,7 @@ export function Chat({
                   <span>{model}</span>
                   <ChevronDown />
                 </button>
-                <small>
-                  {mode === 'codex' ? (dual ? '并行两版 · 使用本机额度' : '使用本机额度') : saved}
-                </small>
+                <small>{usage}</small>
               </div>
               <div className="composer">
                 {target && (
@@ -578,34 +625,29 @@ export function Chat({
                     </button>
                   </div>
                 )}
-                <textarea
-                  ref={box}
-                  aria-label="应用需求"
-                  rows={2}
-                  maxLength={4000}
-                  value={input}
-                  disabled={busy}
-                  onChange={(e) => {
+                <TeamPicker
+                  controls={controls}
+                  field={box}
+                  input={input}
+                  busy={busy}
+                  update={(text) => {
                     clear()
-                    change(e.target.value)
+                    change(text)
                   }}
+                  submit={submit}
                   placeholder={
                     target
                       ? '描述对所选元素的修改…'
                       : planning
                         ? '描述想法，先确认计划再构建…'
-                        : file
-                          ? '让智能体团队实现你的想法…'
-                          : mode === 'local'
-                            ? '描述你的想法，或从下方的本地示例开始…'
-                            : '输入想法，描述希望用户能做的事…'
+                        : controls.team
+                          ? '描述想法，输入 @ 指定成员…'
+                          : file
+                            ? '让智能体实现你的想法…'
+                            : mode === 'local'
+                              ? '描述你的想法，或从下方的本地示例开始…'
+                              : '输入想法，描述希望用户能做的事…'
                   }
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !e.nativeEvent.isComposing && !e.shiftKey) {
-                      e.preventDefault()
-                      submit()
-                    }
-                  }}
                 />
                 <div className="actions">
                   <input
@@ -620,6 +662,7 @@ export function Chat({
                     }}
                   />
                   <Menu label="更多输入选项" trigger={<Plus />} side="up plus" disabled={busy}>
+                    <TeamMenu {...controls} />
                     <button onClick={() => attachment.current?.click()}>
                       <Paperclip />
                       导入文本附件

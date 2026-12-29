@@ -1,6 +1,7 @@
 import { ideas, kinds } from './model'
 import { recipe } from './recipes'
 import { travel } from './travel'
+import teamPage from './examples/team-page.html?raw'
 import first from './examples/coffee-v1.html?raw'
 import second from './examples/coffee-v2.html?raw'
 import third from './examples/coffee-v3.html?raw'
@@ -11,6 +12,7 @@ const examples = new Map<string, () => string>([
   ['coffee-1', () => first],
   ['coffee-2', () => second],
   ['coffee-3', () => third],
+  ['team-1', () => teamPage],
 ])
 for (const kind of kinds) {
   for (const variant of ['A', 'B'] as const) {

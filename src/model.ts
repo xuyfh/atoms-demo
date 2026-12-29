@@ -1,8 +1,10 @@
+import type { Actor } from './team'
 export const kinds = ['travel', 'board', 'focus', 'budget', 'tracker', 'draw'] as const
 export type Kind = (typeof kinds)[number]
 export type Variant = 'A' | 'B'
 export type Mode = 'local' | 'cloud' | 'direct' | 'codex'
 export const stepKinds = [
+  'delegate',
   'session',
   'read',
   'write',
@@ -15,6 +17,7 @@ export const stepKinds = [
 ] as const
 export const runStates = ['running', 'done', 'failed', 'cancelled'] as const
 export interface Step {
+  actor?: Actor
   id: string
   kind: (typeof stepKinds)[number]
   title: string
@@ -32,6 +35,7 @@ export interface Run {
   status: Step['status']
 }
 export interface Attempt {
+  recipient?: Actor
   originalRequest?: string
   id: string
   prompt: string
@@ -58,6 +62,7 @@ export interface AppFile {
   opts: Options
 }
 export interface Revision {
+  recipient?: Actor
   originalRequest?: string
   runs?: Run[]
   recorded?: boolean
@@ -71,7 +76,7 @@ export interface Revision {
 }
 export interface Project {
   lastAttempt?: Attempt
-  example?: 'coffee'
+  example?: 'coffee' | 'team'
   id: string
   name: string
   updated: number
