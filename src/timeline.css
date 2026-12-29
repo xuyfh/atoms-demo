@@ -1,0 +1,263 @@
+.timeline {
+  margin-top: 23px;
+  color: #626373;
+  container-type: inline-size;
+}
+.timeline-agent,
+.timeline-overview,
+.timeline-switch,
+.timeline-action summary,
+.timeline-more {
+  display: flex;
+  align-items: center;
+}
+.timeline-agent {
+  gap: 10px;
+}
+.timeline-replay {
+  margin-left: auto;
+  padding: 4px 6px;
+  font-size: 12px;
+  color: var(--violet);
+  border-radius: 7px;
+  gap: 4px;
+}
+.timeline-replay:hover {
+  background: var(--soft);
+}
+.timeline-replay svg {
+  width: 13px;
+  height: 13px;
+}
+.timeline[data-playing='true'] li {
+  scroll-margin-bottom: 46px;
+}
+.timeline[data-recorded='true'] .timeline-agent {
+  position: sticky;
+  top: -10px;
+  background: white;
+  z-index: 1;
+  padding-block: 6px;
+}
+.timeline-agent img {
+  width: 32px;
+  height: 32px;
+}
+.timeline-agent b {
+  color: #363745;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.timeline-agent > span {
+  border-left: 1px solid #dadbe2;
+  padding-left: 10px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+.timeline-switch {
+  margin-left: auto;
+  gap: 2px;
+  background: var(--sheet);
+  border-radius: 9px;
+  padding: 2px;
+}
+.timeline-switch button {
+  width: 30px;
+  height: 26px;
+  font-size: 12px;
+  border-radius: 7px;
+  gap: 4px;
+}
+.timeline-switch button[aria-pressed='true'] {
+  background: white;
+  color: var(--violet);
+  box-shadow: 0 1px 4px #15133a1a;
+}
+.timeline-switch button:not([aria-pressed='true']):hover {
+  color: #22232b;
+}
+.timeline-body {
+  margin-left: 42px;
+}
+.timeline-overview {
+  gap: 3px 8px;
+  flex-wrap: wrap;
+  margin: 9px 0 2px;
+}
+.timeline-toggle {
+  padding-block: 6px;
+  font-size: 14px;
+  border-radius: 5px;
+  color: inherit;
+}
+.timeline-toggle:hover {
+  color: var(--violet);
+}
+.timeline-overview [role='timer'] {
+  font-size: 12px;
+  color: #707282;
+  font-variant-numeric: tabular-nums;
+}
+.timeline-overview[data-status='running'],
+.timeline [data-status='running'] > .timeline-state,
+.timeline [data-status='running'] > details > summary .timeline-state {
+  color: var(--violet);
+}
+.timeline-overview[data-status='running'] svg:first-child {
+  animation: spin 1.25s linear infinite;
+}
+.timeline-toggle svg:last-child,
+.timeline-action summary svg:last-child {
+  width: 15px;
+  height: 15px;
+  transition: transform 0.16s;
+}
+.timeline-toggle[aria-expanded='true'] svg:last-child,
+.timeline-action[open] summary svg:last-child {
+  transform: rotate(180deg);
+}
+.timeline-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.timeline-steps li {
+  position: relative;
+  padding-left: 24px;
+  --dot-y: 21px;
+  --dot-color: #dbdce4;
+}
+.timeline-steps li + li {
+  margin-top: 9px;
+}
+.timeline-steps li::before {
+  content: '';
+  position: absolute;
+  left: 5px;
+  top: calc(var(--dot-y) - 4px);
+  width: 8px;
+  height: 8px;
+  background: var(--dot-color);
+  border-radius: 50%;
+  box-shadow: 0 0 0 3px white;
+}
+.timeline-steps li:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  left: 8px;
+  top: calc(var(--dot-y) + 7px);
+  bottom: -16px;
+  border-left: 2px dotted var(--line);
+}
+.timeline-steps .timeline-message {
+  --dot-y: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.8;
+  color: #505260;
+}
+.timeline-action {
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  overflow-wrap: anywhere;
+  background: #fdfdfe;
+}
+.timeline-action summary {
+  cursor: pointer;
+  gap: 6px;
+  padding: 8px 10px;
+  min-height: 41px;
+  border-radius: 8px;
+  list-style: none;
+  font-size: 13px;
+}
+.timeline-action summary::-webkit-details-marker {
+  display: none;
+}
+.timeline-action summary:focus-visible {
+  outline: 2px solid #927aff;
+  outline-offset: 2px;
+}
+.timeline-action summary:hover {
+  background: var(--sheet);
+  color: #22232b;
+}
+.timeline-title {
+  flex: 1;
+  min-width: 0;
+}
+.timeline-more {
+  gap: 3px;
+  background: white;
+  border: 1px solid var(--line);
+  padding: 2px 5px 2px 7px;
+  border-radius: 7px;
+  color: #414150;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.timeline-action[open] .timeline-more span:first-child,
+.timeline-action:not([open]) .timeline-more span:last-of-type {
+  display: none;
+}
+.timeline-detail {
+  padding: 8px 10px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+}
+.timeline-detail b,
+.timeline-detail > div {
+  display: block;
+  margin-bottom: 4px;
+  color: #444456;
+  white-space: pre-wrap;
+}
+.timeline-state {
+  font-size: 12px;
+}
+.timeline [data-status='failed'] {
+  --dot-color: #d06841;
+}
+.timeline-overview[data-status='failed'],
+.timeline [data-status='failed'] > .timeline-state,
+.timeline [data-status='failed'] > details > summary .timeline-state {
+  color: #a14024;
+}
+.timeline [data-status='running'] {
+  --dot-color: var(--violet);
+}
+.timeline-switch button:is([data-status='failed'], [data-status='running'])::after {
+  content: '';
+  border-radius: 50%;
+  width: 5px;
+  height: 5px;
+  background: var(--dot-color);
+}
+@container (max-width: 340px) {
+  .timeline-body {
+    margin-left: 7px;
+  }
+  .timeline-action summary {
+    padding-inline: 8px;
+  }
+}
+@container (max-width: 280px) {
+  .timeline-body {
+    margin-left: 0;
+  }
+  .timeline-action summary {
+    flex-wrap: wrap;
+  }
+  .timeline-more {
+    margin-left: auto;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .timeline-overview[data-status='running'] svg:first-child {
+    animation: none;
+  }
+  .timeline svg {
+    transition: none;
+  }
+}

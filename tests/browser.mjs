@@ -50,6 +50,11 @@ try {
   await click('双方案')
   await send('做一个项目看板，任务：排期、设计、上线')
   await frame.getByText('排期', { exact: true }).waitFor()
+  const run = page.locator('.timeline').last()
+  await run.getByLabel('查看方案 B 的执行过程').click()
+  assert.equal(await run.getByLabel('查看方案 B 的执行过程').getAttribute('aria-pressed'), 'true')
+  await run.getByText('匹配本地模板').click()
+  await run.getByText(/B 版布局/).waitFor()
   await click('采用此方案')
   await page.locator('.comparing').waitFor({ state: 'detached' })
   await frame.locator('html.B').waitFor({ state: 'attached' })
@@ -145,6 +150,8 @@ try {
   breakLayout = true
   await send('修复窄屏显示')
   await page.getByText(/已在桌面和手机宽度试运行.*已修复/).waitFor()
+  await run.locator('.timeline-toggle').click()
+  await run.getByText('尝试自动修复').waitFor()
   assert.equal(requests.length, 4)
   assert.ok(requests[3].messages.at(-1).content.includes('375px 宽度下有横向溢出'))
   assert.ok(!requests[3].messages.at(-1).content.includes('960px 宽度下有横向溢出'))
@@ -155,10 +162,42 @@ try {
   assert.equal(await page.evaluate(() => JSON.stringify(localStorage).includes('browser-test-only')), false)
   console.log('PASS · 模拟双模型请求、旧版源码上下文、窄屏诊断与单次修复、密钥不落盘')
   await click('Codex 实例')
+  const recording = page.locator('.timeline').filter({ hasText: '回放' })
+  const steps = recording.locator('.timeline-toggle')
+  await steps.waitFor()
+  assert.match(await steps.innerText(), /已处理 7 步/)
+  assert.equal(await steps.getAttribute('aria-expanded'), 'true')
+  await click('4× 回放')
+  await button('结束回放').waitFor()
+  assert.equal(await recording.getByText('在终端中运行命令').isVisible(), false)
+  await recording.getByText('启动 Codex CLI').waitFor()
+  await click('结束回放')
+  await recording.getByText('显示 1 个更多').click()
+  await recording.getByText('读取文件 index.html').waitFor()
+  await recording.getByText('在终端中运行命令').click()
+  await recording.getByText(/node --check/).waitFor()
+  await steps.click()
+  await recording.getByText('读取文件 index.html').waitFor({ state: 'hidden' })
+  await steps.click()
+  await page.setViewportSize({ width: 360, height: 760 })
+  await click('对话')
+  await steps.waitFor()
+  assert.equal(await recording.evaluate((el) => el.scrollWidth <= el.clientWidth), true)
+  await click('作品')
+  await page.setViewportSize({ width: 1360, height: 820 })
   await frame.locator('#iced').check()
   assert.equal(await frame.locator('#ice').textContent(), '96 g')
   assert.equal(await frame.locator('#hot').textContent(), '144 g')
   assert.equal(await frame.locator('#amount2').textContent(), '144')
+  for (const [pct, ice, water] of [
+    [30, 72, 168],
+    [50, 120, 120],
+  ]) {
+    await frame.getByRole('button', { name: pct + '%', exact: true }).click()
+    assert.equal(await frame.locator('#ice').textContent(), ice + ' g')
+    assert.equal(await frame.locator('#hot').textContent(), water + ' g')
+    assert.equal(await frame.locator('#amount2').textContent(), String(water))
+  }
   await frame.locator('#name').fill('夏日')
   await frame.locator('#save').click()
   await frame.getByRole('button', { name: '使用配方 夏日' }).waitFor()
@@ -167,6 +206,8 @@ try {
   assert.equal(await frame.locator('#iced').isChecked(), false)
   await frame.getByRole('button', { name: '使用配方 夏日' }).click()
   assert.equal(await frame.locator('#iced').isChecked(), true)
+  assert.equal(await frame.locator('#ice').textContent(), '120 g')
+  assert.equal(await frame.locator('#hot').textContent(), '120 g')
   await frame.locator('#dose').waitFor()
   await page.locator('.artifact').first().click()
   await frame.locator('#dose').fill('20')
@@ -185,7 +226,69 @@ try {
   await frame.locator('#count').waitFor()
   assert.equal(await frame.locator('#count').textContent(), '3')
   assert.deepEqual(errors, [])
-  console.log('PASS · Codex 实例两版切换、冰水配比与配方存取')
+  console.log('PASS · Codex 实例三版切换、时间线分组、窄屏和冰水配比存取')
+  // Exercise the client protocol without sending the browser's projects to a real model.
+  if (new URL(url).hostname === '127.0.0.1') {
+    await page.route('**/api/config', (route) => route.fulfill({ json: { codex: true, models: [] } }))
+    const stop = Promise.withResolvers()
+    const sent = Promise.withResolvers()
+    await page.route('**/api/generate', async (route) => {
+      const req = route.request()
+      assert.equal(req.headers().accept, 'application/x-ndjson')
+      const { prompt, provider } = req.postDataJSON()
+      assert.equal(provider, 'codex')
+      if (prompt === '停止测试') {
+        sent.resolve()
+        await stop.promise
+        return route.abort().catch(() => {})
+      }
+      const entry = { at: Date.now(), id: 'read-1', kind: 'read', title: '读取需求 brief.txt' }
+      const records = [
+        { type: 'step', step: { ...entry, status: 'running' } },
+        { type: 'step', step: { ...entry, status: 'done', ended: entry.at + 2 } },
+        {
+          type: 'step',
+          step: { ...entry, id: 'note-1', kind: 'message', title: '已读取简报。', status: 'done' },
+        },
+      ]
+      if (prompt === '流式成功')
+        records.push({
+          type: 'result',
+          model: 'Codex CLI',
+          html: '<!doctype html><html><head><title>测试页</title></head><body><button>可用</button><script>localStorage.getItem("test")</script></body></html>',
+        })
+      await route.fulfill({
+        contentType: 'application/x-ndjson',
+        body: records.map((v) => JSON.stringify(v)).join('\n') + '\n',
+      })
+    })
+    await page.reload()
+    await click('模型设置')
+    await page.getByText('Codex CLI', { exact: true }).last().click()
+    await click('应用设置')
+    await click('新建项目')
+    await send('停止测试')
+    await sent.promise
+    await click('停止生成')
+    stop.resolve()
+    await run.getByText(/已停止/).waitFor()
+    assert.equal(await page.getByLabel('应用需求').inputValue(), '停止测试')
+    await send('中途断流')
+    await page
+      .getByRole('alert')
+      .getByText(/记录不完整/)
+      .waitFor()
+    assert.equal(await page.locator('.artifact').count(), 0)
+    await send('流式成功')
+    await frame.getByText('可用').waitFor()
+    await page.reload()
+    await run.locator('.timeline-toggle').click()
+    await run.getByText('已读取简报。').waitFor()
+    assert.match(await run.locator('.timeline-toggle').innerText(), /已处理 3 步/)
+    assert.equal(await run.getByText('读取需求 brief.txt').count(), 1)
+    assert.deepEqual(errors, [])
+    console.log('PASS · 模拟 CLI 事件去重、中断、停止、沙箱复测与刷新恢复')
+  }
 } finally {
   await browser.close()
 }

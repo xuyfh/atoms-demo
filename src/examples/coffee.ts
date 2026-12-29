@@ -1,8 +1,41 @@
 import { blank, uid, type Project, type Revision, type AppFile } from '../model'
 import first from './coffee-v1.html?raw'
 import second from './coffee-v2.html?raw'
+import third from './coffee-v3.html?raw'
+import { recording, request } from './coffee-run'
 
-export function coffeeExample(): Project {
+function recordedEdit(parent: string): Revision {
+  return {
+    id: uid(),
+    chosen: 0,
+    parent,
+    time: Date.now(),
+    prompt: request,
+    files: [
+      {
+        id: uid(),
+        title: '山雾手冲 · 自选冰量',
+        model: 'Codex CLI · 回放',
+        html: third,
+        opts: { variant: 'A' },
+      },
+    ],
+    runs: [recording],
+    recorded: true,
+    summary: '冰手冲现在可以选择 30%、40% 或 50% 的冰量，保存配方时会记住选择。',
+  }
+}
+
+// Upgrade only the untouched two-version sample, never a user's own branch.
+export function withRecording(p: Project): Project {
+  if (p.example !== 'coffee' || p.versions.length !== 2 || p.versions[1].files[0].html !== second) return p
+  const next = recordedEdit(p.versions[1].files[0].id)
+  return { ...p, versions: [...p.versions, next] }
+}
+
+export function coffeeExample(projects: Project[] = []): Project {
+  const existing = projects.find((p) => p.example === 'coffee' && p.versions.some((v) => v.recorded))
+  if (existing) return { ...existing, active: existing.versions.findIndex((v) => v.recorded) }
   const project = blank()
   const prompts = [
     '做一个精品手冲咖啡配方计算器，名字叫「山雾手冲」。输入咖啡粉克数和粉水比，实时显示总水量与三段累计注水量，能保存并删除命名配方。默认 15 克、1:16。用浅奶油纸色、浓咖啡色和少量橙红，画一幅细致的复古手冲壶和滤杯 SVG 插画，桌面左右分栏，手机紧凑。',
@@ -29,5 +62,5 @@ export function coffeeExample(): Project {
         : '第一版支持分段注水计算与配方保存。',
     })
   }
-  return { ...project, name: '山雾手冲', example: 'coffee', active: 1, versions }
+  return withRecording({ ...project, name: '山雾手冲', example: 'coffee', active: 2, versions })
 }

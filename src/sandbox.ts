@@ -1,3 +1,4 @@
+import { startStep, type Report } from './runs'
 import { appState } from './store'
 import { uid, type AppFile } from './model'
 
@@ -80,11 +81,7 @@ function probe(html: string, width: number, signal: AbortSignal): Promise<string
       const { type, data } = event.data
       // Only send fixed diagnostic categories to a repair model.
       if (type === 'error') findings.add('启动时发生脚本错误')
-      if (
-        type === 'report' &&
-        Number.isSafeInteger(data?.controls) &&
-        typeof data?.overflow === 'boolean'
-      ) {
+      if (type === 'report' && Number.isSafeInteger(data?.controls) && typeof data?.overflow === 'boolean') {
         if (data.controls < 1) findings.add('未发现常用交互控件')
         if (data.overflow) findings.add(width + 'px 宽度下有横向溢出')
         finish()
@@ -96,7 +93,14 @@ function probe(html: string, width: number, signal: AbortSignal): Promise<string
     document.body.append(node)
   })
 }
-export async function check(file: AppFile, signal: AbortSignal) {
-  const both = await Promise.all([375, 960].map((width) => probe(file.html, width, signal)))
+export async function check(file: AppFile, signal: AbortSignal, report: Report) {
+  const both = await Promise.all(
+    [375, 960].map(async (width) => {
+      const finish = startStep(report, 'check', '试运行 · ' + width + 'px')
+      const issues = await probe(file.html, width, signal)
+      finish(issues.length ? issues.join('、') : '未发现启动报错、交互控件缺失或横向溢出。', !!issues.length)
+      return issues
+    }),
+  )
   return { ...file, issues: [...new Set(both.flat())] }
 }

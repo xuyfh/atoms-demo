@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
+  ArrowDown,
   ArrowUp,
   ArrowUpRight,
   Check,
@@ -7,7 +8,6 @@ import {
   CircleAlert,
   Columns2,
   FileCode2,
-  LoaderCircle,
   MessageSquareText,
   Plus,
   Square,
@@ -19,7 +19,8 @@ import {
   Bot,
   X,
 } from 'lucide-react'
-import { current, type Project, type Revision, type Mode } from './model'
+import { Timeline } from './Timeline'
+import { current, type Attempt, type Project, type Revision, type Mode } from './model'
 interface Props {
   project: Project
   open: (i: number) => void
@@ -31,30 +32,37 @@ interface Props {
   change: (s: string) => void
   send: (s: string) => void
   cancel: () => void
-  busy: string
+  attempt?: Attempt
   problem: string
   clear: () => void
   dual: boolean
   toggle: () => void
   showHistory: () => void
 }
-function RunTimer() {
-  const [seconds, setSeconds] = useState(0)
-  useEffect(() => {
-    const start = Date.now()
-    const timer = window.setInterval(() => setSeconds(Math.floor((Date.now() - start) / 1000)), 1000)
-    return () => window.clearInterval(timer)
-  }, [])
-  return <small>已等待 {seconds} 秒</small>
+function Prompt({ text }: { text: string }) {
+  return (
+    <div className="bubble">
+      {text.length > 100 ? (
+        <details>
+          <summary>{text.slice(0, 34)}…</summary>
+          {text}
+        </details>
+      ) : (
+        text
+      )}
+    </div>
+  )
 }
 function Message({
   rev,
+  trackScroll,
   index,
   onOpen,
   active,
   busy,
 }: {
   rev: Revision
+  trackScroll: () => void
   index: number
   onOpen: () => void
   active: boolean
@@ -62,21 +70,24 @@ function Message({
 }) {
   const file = rev.files[rev.chosen]
   return (
-    <article>
-      <div className="bubble">
-        {rev.prompt.length > 100 ? (
-          <details>
-            <summary>{rev.prompt.slice(0, 34)}…</summary>
-            {rev.prompt}
-          </details>
-        ) : (
-          rev.prompt
-        )}
-      </div>
-      <div className="byline">
-        <img src="./mark.svg" alt="" />
-        Forma <small>{file.model}</small>
-      </div>
+    <article data-current={active}>
+      <Prompt text={rev.prompt} />
+      {rev.runs?.length ? (
+        <Timeline
+          runs={rev.runs}
+          model={file.model}
+          selected={file.opts.variant}
+          live={false}
+          onResize={trackScroll}
+          recorded={rev.recorded && !busy}
+          initiallyOpen={active && rev.recorded}
+        />
+      ) : (
+        <div className="byline">
+          <img src="./mark.svg" alt="" />
+          Forma <small>{file.model}</small>
+        </div>
+      )}
       <p>{rev.summary}</p>
       <button className="artifact" onClick={onOpen} disabled={busy}>
         <span className="file-icon">
@@ -119,20 +130,63 @@ export function Chat({
   change,
   send,
   cancel,
-  busy,
+  attempt,
   problem,
   clear,
   dual,
   toggle,
   showHistory,
 }: Props) {
+  const busy = !!attempt
+  const pending = attempt ?? project.lastAttempt
+  const follow = useRef(true)
+  const [above, setAbove] = useState(false)
   const log = useRef<HTMLDivElement>(null)
   const box = useRef<HTMLTextAreaElement>(null)
   const file = current(project)
-  useEffect(() => {
+  const recorded = project.versions[project.active]?.recorded
+  const trackScroll = useCallback(() => {
+    const target = log.current
+    if (!target?.clientHeight) return
+    follow.current = target.scrollHeight - target.scrollTop - target.clientHeight < 38
+    setAbove(!follow.current)
+  }, [])
+  const toBottom = useCallback(() => {
     const target = log.current!
     target.scrollTop = target.scrollHeight
-  }, [project.id, project.versions.length, busy, problem])
+    trackScroll()
+  }, [trackScroll])
+  const followProgress = useCallback(() => {
+    if (follow.current) toBottom()
+    else trackScroll()
+  }, [toBottom, trackScroll])
+  useLayoutEffect(() => {
+    const target = log.current!
+    const position = () => {
+      if (!target.clientHeight) return
+      const timeline =
+        recorded && !pending
+          ? target.querySelector<HTMLElement>('article[data-current=true] .timeline')
+          : null
+      if (timeline) {
+        target.scrollTop += timeline.getBoundingClientRect().top - target.getBoundingClientRect().top - 10
+        trackScroll()
+      } else toBottom()
+    }
+    position()
+    // Restore the reading position when switching panes or crossing a layout breakpoint.
+    let width = target.clientWidth
+    const observer = new ResizeObserver(() => {
+      if (target.clientHeight && (width === 0 || (recorded && width !== target.clientWidth))) position()
+      width = target.clientWidth
+    })
+    observer.observe(target)
+    target.addEventListener('toggle', trackScroll, true)
+    return () => {
+      observer.disconnect()
+      target.removeEventListener('toggle', trackScroll, true)
+    }
+  }, [project.id, project.versions.length, project.active, pending?.id, recorded, toBottom, trackScroll])
   useEffect(() => {
     const t = box.current!
     t.style.height = 'auto'
@@ -161,46 +215,56 @@ export function Chat({
           aria-label="新建项目"
           title="新建项目"
           onClick={create}
-          disabled={!!busy}
+          disabled={busy}
         >
           <Plus />
           新建项目
         </button>
       </div>
-      <div className="messages" ref={log} aria-live="polite">
-        {!file && (
-          <div className="intro">
-            <div className="byline">
-              <img src="./mark.svg" alt="" />
-              Forma
+      <div className="conversation">
+        <div className="messages" ref={log} onScroll={trackScroll} aria-live="polite">
+          {!file && !pending && (
+            <div className="intro">
+              <div className="byline">
+                <img src="./mark.svg" alt="" />
+                Forma
+              </div>
+              <p>描述你希望用户能做的事，生成后可以直接试用并继续修改。</p>
+              <p>
+                {mode === 'local'
+                  ? '本地支持旅行、看板、计时、记账和打卡。想做其他应用，可以连接大模型。'
+                  : '已连接模型。试试描述一个具体场景，并指定你想要的配色和交互。'}
+              </p>
             </div>
-            <p>描述你希望用户能做的事，生成后可以直接试用并继续修改。</p>
-            <p>
-              {mode === 'local'
-                ? '本地支持旅行、看板、计时、记账和打卡。想做其他应用，可以连接大模型。'
-                : '已连接模型。试试描述一个具体场景，并指定你想要的配色和交互。'}
-            </p>
-          </div>
-        )}
-        {project.versions.map((v, i) => (
-          <Message
-            rev={v}
-            key={v.id}
-            index={i}
-            active={project.active === i}
-            onOpen={() => open(i)}
-            busy={!!busy}
-          />
-        ))}
-        {busy && (
-          <>
-            <div className="bubble">{busy}</div>
-            <div className="progress">
-              <LoaderCircle />
-              {dual ? '正在生成两种方案…' : '正在生成网页…'}
-              {mode !== 'local' && <RunTimer />}
-            </div>
-          </>
+          )}
+          {project.versions.map((v, i) => (
+            <Message
+              rev={v}
+              trackScroll={trackScroll}
+              key={v.id}
+              index={i}
+              active={project.active === i}
+              onOpen={() => open(i)}
+              busy={busy}
+            />
+          ))}
+          {pending && (
+            <article key={pending.id}>
+              <Prompt text={pending.prompt} />
+              <Timeline
+                runs={pending.runs}
+                model={model}
+                live={busy}
+                initiallyOpen
+                onResize={followProgress}
+              />
+            </article>
+          )}
+        </div>
+        {above && (
+          <button className="latest" aria-label="回到最新消息" onClick={toBottom}>
+            <ArrowDown />
+          </button>
         )}
       </div>
       <div className="compose">
@@ -258,7 +322,7 @@ export function Chat({
             rows={2}
             maxLength={4000}
             value={input}
-            disabled={!!busy}
+            disabled={busy}
             onChange={(e) => {
               clear()
               change(e.target.value)
@@ -272,20 +336,14 @@ export function Chat({
             }}
           />
           <div className="actions">
-            <button
-              className="model"
-              disabled={!!busy}
-              onClick={configure}
-              aria-label="选择模型"
-              title={model}
-            >
+            <button className="model" disabled={busy} onClick={configure} aria-label="选择模型" title={model}>
               {mode === 'local' ? <Laptop /> : <Bot />}
               <span>{model}</span>
               <ChevronDown />
             </button>
             <button
               className="dual"
-              disabled={!!busy}
+              disabled={busy}
               title="一次生成两种设计，可并排对比"
               aria-pressed={dual}
               onClick={toggle}

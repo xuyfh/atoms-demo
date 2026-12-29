@@ -1,4 +1,5 @@
 import { check } from './sandbox'
+import { readGeneration, startStep, type Report } from './runs'
 import {
   type AppFile,
   type Kind,
@@ -183,6 +184,7 @@ async function remote(
   variant: Variant,
   service: Service,
   signal: AbortSignal,
+  report: Report,
 ): Promise<AppFile> {
   const direct = service.mode === 'direct'
   const codex = service.mode === 'codex'
@@ -207,6 +209,8 @@ async function remote(
     : { prompt, variant, previous: source, provider: codex ? 'codex' : undefined }
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
   if (direct) headers.Authorization = 'Bearer ' + service.key.trim()
+  if (codex) headers.Accept = 'application/x-ndjson'
+  const complete = !codex ? startStep(report, 'generate', previous ? '修改网页' : '生成网页') : null
   const response = await fetch(direct ? providers[service.provider] : './api/generate', {
     method: 'POST',
     headers,
@@ -215,7 +219,10 @@ async function remote(
     redirect: 'error',
     credentials: 'omit',
   })
-  const result = await response.json().catch(() => null)
+  const result =
+    codex && response.ok && response.headers.get('content-type')?.split(';')[0] === 'application/x-ndjson'
+      ? await readGeneration(response, report)
+      : await response.json().catch(() => null)
   if (!response.ok)
     throw Error(
       !direct && typeof result?.error === 'string'
@@ -232,6 +239,7 @@ async function remote(
   template.innerHTML = html
   const title =
     template.content.querySelector('title')?.textContent?.trim().slice(0, 40) || prompt.slice(0, 16)
+  complete?.('已收到完整的 index.html。')
   return { id: uid(), opts: { variant }, title, html, model: direct ? model : result.model }
 }
 export async function generate(
@@ -241,10 +249,16 @@ export async function generate(
   dual: boolean,
   service: Service,
   signal: AbortSignal,
+  report: Report,
 ) {
   if (service.mode !== 'local') {
-    const candidate = await check(await remote(prompt, previous, variant, service, signal), signal)
+    const candidate = await check(
+      await remote(prompt, previous, variant, service, signal, report),
+      signal,
+      report,
+    )
     if (!candidate.issues.length || service.mode !== 'direct' || !service.repair) return candidate
+    const repaired = startStep(report, 'repair', '尝试自动修复', candidate.issues.join('、'))
     try {
       const feedback =
         '原需求：' +
@@ -252,19 +266,32 @@ export async function generate(
         '。请保留已实现的功能，修复浏览器试运行发现的问题：' +
         candidate.issues.join('，') +
         '。'
-      const revised = await check(await remote(feedback, candidate, variant, service, signal), signal)
-      if (revised.issues.length < candidate.issues.length) return { ...revised, repaired: true }
+      const revised = await check(
+        await remote(feedback, candidate, variant, service, signal, report),
+        signal,
+        report,
+      )
+      if (revised.issues.length < candidate.issues.length) {
+        repaired('复测问题减少，已采用修复稿。')
+        return { ...revised, repaired: true }
+      }
+      repaired('复测问题未减少，保留原稿。', true)
     } catch {
       signal.throwIfAborted()
+      repaired('修复请求未完成，保留原稿。', true)
     }
     return candidate
   }
   signal.throwIfAborted()
+  const planned = startStep(report, 'tool', '匹配本地模板')
   const { kind, options } = plan(prompt, previous, variant, dual)
+  planned('已选择「' + labels[kind] + '」的 ' + options.variant + ' 版布局。')
+  const compiled = startStep(report, 'generate', '生成 index.html')
   const file = localFile(kind, options)
   if (file.html === previous?.html && !dual)
     throw Error('当前版本已经是这个样式，或本地引擎无法完成这项修改。可换个要求，或连接大模型。')
-  return check(file, signal)
+  compiled('已在浏览器中生成「' + file.title + '」的单文件网页。')
+  return check(file, signal, report)
 }
 export function seed(): Project {
   const prompt = ideas.travel

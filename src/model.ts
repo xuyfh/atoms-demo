@@ -2,6 +2,40 @@ export const kinds = ['travel', 'board', 'focus', 'budget', 'tracker'] as const
 export type Kind = (typeof kinds)[number]
 export type Variant = 'A' | 'B'
 export type Mode = 'local' | 'cloud' | 'direct' | 'codex'
+export const stepKinds = [
+  'session',
+  'read',
+  'write',
+  'command',
+  'tool',
+  'generate',
+  'check',
+  'repair',
+  'message',
+] as const
+export const runStates = ['running', 'done', 'failed', 'cancelled'] as const
+export interface Step {
+  id: string
+  kind: (typeof stepKinds)[number]
+  title: string
+  detail?: string
+  status: (typeof runStates)[number]
+  at: number
+  ended?: number
+}
+export interface Run {
+  variant: Variant
+  model?: string
+  steps: Step[]
+  started: number
+  ended?: number
+  status: Step['status']
+}
+export interface Attempt {
+  id: string
+  prompt: string
+  runs: Run[]
+}
 export type Options = {
   variant: Variant
   accent?: string
@@ -22,6 +56,8 @@ export interface AppFile {
   opts: Options
 }
 export interface Revision {
+  runs?: Run[]
+  recorded?: boolean
   id: string
   prompt: string
   time: number
@@ -31,6 +67,7 @@ export interface Revision {
   summary: string
 }
 export interface Project {
+  lastAttempt?: Attempt
   example?: 'coffee'
   id: string
   name: string

@@ -116,8 +116,8 @@ export function Settings({
         )}
         {s.mode === 'codex' && (
           <p className="muted">
-            本机服务会把需求和当前网页源码交给 Codex
-            CLI，使用本机已登录的账号调用模型。生成会消耗该账号的额度，费用和用量上限按账号方案计算。开启双方案后，同一账号将并行运行两个任务。每版格式检查失败时会再尝试一次，可能额外消耗额度。
+            本机服务会把需求和当前网页源码交给 Codex CLI，使用已登录账号的额度。Codex
+            可在临时目录中读写网页、检查脚本。公开进度说明和操作记录随版本保存在当前浏览器。双方案会并行运行两个任务，每版格式检查失败时最多再尝试一次，可能额外消耗额度。
           </p>
         )}
         {s.mode === 'cloud' && (
@@ -315,11 +315,7 @@ export function HistoryList({
           const idx = list.length - 1 - i,
             now = project.active === idx
           return (
-            <button
-              className={'version ' + (now ? 'highlight' : '')}
-              key={v.id}
-              onClick={() => choose(idx)}
-            >
+            <button className={'version ' + (now ? 'highlight' : '')} key={v.id} onClick={() => choose(idx)}>
               {now ? <History /> : <RotateCcw />}
               <span>
                 <b>

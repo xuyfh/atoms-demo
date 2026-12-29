@@ -10,13 +10,14 @@ import {
   HardDrive,
   Coffee,
 } from 'lucide-react'
-import { current, blank, uid, type Project, type AppFile, labels } from './model'
+import { current, blank, uid, type Project, type AppFile, type Attempt, type Run, labels } from './model'
+import { finish, newRun, updateStep } from './runs'
 import { config, defaults, generate, offline, seed, type Service } from './engine'
 import { loadProjects, saveProject, removeProject, inheritState } from './store'
 import { Workspace, type View } from './Workspace'
 import { Chat } from './Chat'
 import { Settings, HistoryList, Projects, Dialog } from './Dialogs'
-import { coffeeExample } from './examples/coffee'
+import { coffeeExample, withRecording } from './examples/coffee'
 import './style.css'
 
 type Modal = 'projects' | 'settings' | 'history' | 'export' | null
@@ -66,7 +67,8 @@ function App() {
   const service = selection ?? defaults
   const [input, change] = useState('')
   const [dual, setDual] = useState(false)
-  const [busy, setBusy] = useState('')
+  const [attempt, setAttempt] = useState<Attempt>()
+  const busy = !!attempt
   const [problem, issue] = useState('')
   const [toast, notify] = useState('')
   const [saved, status] = useState<'busy' | 'yes' | 'no'>('busy')
@@ -99,26 +101,34 @@ function App() {
       }
     })
     loadProjects()
-      .then((all) => {
+      .then((saved) => {
+        const all = saved.map((item) => {
+          const p = withRecording(item)
+          if (p !== item) {
+            try {
+              inheritState(item.versions[1].files[0].id, p.versions[2].files[0].id)
+            } catch {
+              warn('旧配方仍保存在第二版。')
+            }
+            saveProject(p).catch(() => warn('示例更新仅在本次打开期间有效。'))
+          }
+          return p
+        })
         all.sort((a, b) => b.updated - a.updated)
-        const idx = useExample
-          ? all.findIndex((p) => p.example === 'coffee')
-          : all.findIndex((p) => p.id === localStorage.getItem(lastKey))
         if (useExample) {
           history.replaceState(null, '', location.pathname)
-          if (idx < 0) {
-            if (!all.length) {
-              const trip = seed()
-              all.push(trip)
-              saveProject(trip).catch(() => warn('示例仅在当前页面可用。'))
-            }
-            const p = coffeeExample()
-            setProjects([p, ...all])
-            persist(p)
-            return
+          if (!all.length) {
+            const trip = seed()
+            all.push(trip)
+            saveProject(trip).catch(() => warn('示例仅在当前页面可用。'))
           }
-          localStorage.setItem(lastKey, all[idx].id)
+          const p = coffeeExample(all)
+          setPane('chat')
+          setProjects([p, ...all.filter((item) => item.id !== p.id)])
+          persist(p)
+          return
         }
+        const idx = all.findIndex((p) => p.id === localStorage.getItem(lastKey))
         if (idx > 0) all.unshift(...all.splice(idx, 1))
         if (all.length) {
           setProjects(all)
@@ -168,7 +178,7 @@ function App() {
     update(p)
   }
   function create() {
-    if (!file) {
+    if (!file && !project.lastAttempt) {
       close()
       setPane('chat')
       issue('')
@@ -218,12 +228,40 @@ function App() {
     const ctrl = new AbortController()
     controller.current = ctrl
     issue('')
-    setBusy(prompt)
+    const variants = dual ? (['A', 'B'] as const) : (['A'] as const)
+    const id = uid()
+    const runs = variants.map((v, i) =>
+      newRun(
+        v,
+        service.mode === 'cloud'
+          ? (models[i] ?? models[0])
+          : service.mode === 'direct' && v === 'B' && service.b.trim()
+            ? service.b.trim()
+            : model,
+      ),
+    )
+    // Each request owns its records. Only publish immutable snapshots to React.
+    function publish(i: number, run: Run) {
+      runs[i] = run
+      setAttempt({ prompt, id, runs: runs.slice() })
+    }
+    setAttempt({ prompt, id, runs: runs.slice() })
     change('')
     try {
-      const variants = dual ? (['A', 'B'] as const) : (['A'] as const)
       const results = await Promise.allSettled(
-        variants.map((v) => generate(prompt, file, v, dual, service, ctrl.signal)),
+        variants.map(async (variant, i) => {
+          try {
+            const result = await generate(prompt, file, variant, dual, service, ctrl.signal, (step) =>
+              publish(i, updateStep(runs[i], step)),
+            )
+            ctrl.signal.throwIfAborted()
+            publish(i, finish({ ...runs[i], model: result.model, variant: result.opts.variant }, 'done'))
+            return result
+          } catch (err) {
+            publish(i, finish(runs[i], ctrl.signal.aborted ? 'cancelled' : 'failed'))
+            throw err
+          }
+        }),
       )
       ctrl.signal.throwIfAborted()
       const files = results.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []))
@@ -241,7 +279,8 @@ function App() {
           }
       const next = {
         prompt,
-        id: uid(),
+        id,
+        runs,
         files,
         chosen: files.findIndex((f) => f.issues?.length === 0) === 1 ? 1 : 0,
         parent: file?.id,
@@ -250,6 +289,7 @@ function App() {
       }
       update({
         ...project,
+        lastAttempt: undefined,
         name: !file && project.name === '未命名项目' ? files[0].title : project.name,
         active: project.versions.length,
         versions: [...project.versions, next],
@@ -258,11 +298,12 @@ function App() {
       setPane('work')
     } catch (err) {
       change(prompt)
+      update({ ...project, lastAttempt: { id, prompt, runs } })
       if (!ctrl.signal.aborted) issue(errorText(err))
       setPane('chat')
     } finally {
       controller.current = null
-      setBusy('')
+      setAttempt(undefined)
     }
   }
   function download() {
@@ -288,7 +329,7 @@ function App() {
           className="project-toggle"
           aria-label="我的项目"
           onClick={() => setModal('projects')}
-          disabled={!!busy}
+          disabled={busy}
         >
           <span>{project.name}</span>
           <ChevronDown />
@@ -297,9 +338,12 @@ function App() {
           <button
             aria-label="Codex 实例"
             className="sample"
-            disabled={!!busy}
-            title="查看 Codex 实际生成的两个版本"
-            onClick={() => open(projects.find((p) => p.example === 'coffee') ?? coffeeExample())}
+            disabled={busy}
+            title="查看 Codex 三个版本与真实执行记录"
+            onClick={() => {
+              open(coffeeExample(projects))
+              setPane('chat')
+            }}
           >
             <Coffee />
             <span>Codex 实例</span>
@@ -313,7 +357,7 @@ function App() {
           className="icon"
           aria-label="版本历史"
           title="版本历史"
-          disabled={!!busy || !file}
+          disabled={busy || !file}
           onClick={() => setModal('history')}
         >
           <History />
@@ -322,7 +366,7 @@ function App() {
           className="icon"
           aria-label="模型设置"
           title="模型设置"
-          disabled={!!busy}
+          disabled={busy}
           onClick={() => setModal('settings')}
         >
           <Settings2 />
@@ -349,7 +393,7 @@ function App() {
       </div>
       <div className="split">
         <Chat
-          {...{ project, create, input, change, model, busy, dual, send, problem }}
+          {...{ project, create, input, change, model, attempt, dual, send, problem }}
           mode={service.mode}
           clear={() => issue('')}
           open={(i) => choose(i, true)}
@@ -360,7 +404,7 @@ function App() {
         />
         <Workspace
           {...{ rev, view, setView, warn }}
-          busy={!!busy}
+          busy={busy}
           fullscreen={full}
           expand={() => expand(!full)}
           choose={accept}
