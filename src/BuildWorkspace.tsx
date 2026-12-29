@@ -22,6 +22,7 @@ import { Menu } from './Menu'
 import { Preview } from './Preview'
 import { MemberFace } from './TeamFaces'
 import { Artwork } from './Dialogs'
+import { hasBoxPair } from './layers'
 import {
   imageLayers,
   type AppFile,
@@ -255,7 +256,10 @@ function GeneratedArt({ steps, pause, relative }: { steps: Step[]; pause: () => 
       <h2>
         生成素材 <span>{steps.length} 项</span>
       </h2>
-      <div data-layered={steps.some((step) => step.image?.layer)}>
+      <div
+        data-layered={steps.some((step) => step.image?.layer)}
+        data-paired={hasBoxPair(steps.map((step) => step.image))}
+      >
         {steps.map((step) => {
           const { label, icon: State } = statuses[step.status]
           const { image } = step

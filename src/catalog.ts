@@ -24,7 +24,12 @@ for (const kind of kinds) {
 export async function presetFor(html: string) {
   for (const [key, render] of examples) if (render() === html) return key
   const webp = 'data:image/webp;base64,'
-  if (html.indexOf(webp) !== html.lastIndexOf(webp)) {
+  const imageCount = html.match(/data:image\/webp;base64,/g)?.length ?? 0
+  if (imageCount === 4) {
+    const { unboxPage } = await import('./examples/unbox-page')
+    if (html === unboxPage) return 'unbox-1'
+  }
+  if (imageCount === 3) {
     const { layeredPage, reviewedPage } = await import('./examples/layered-page')
     if (html === layeredPage) return 'layers-1'
     if (html === reviewedPage) return 'layers-2'
@@ -40,6 +45,7 @@ export async function presetFor(html: string) {
 }
 
 export async function presetPage(key: string) {
+  if (key === 'unbox-1') return (await import('./examples/unbox-page')).unboxPage
   if (key === 'layers-1') return (await import('./examples/layered-page')).layeredPage
   if (key === 'layers-2') return (await import('./examples/layered-page')).reviewedPage
   if (key === 'snow-1') return (await import('./examples/snow-page')).snowPage

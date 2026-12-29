@@ -74,9 +74,11 @@ export function Preview({
       }
       if (type === 'error' && typeof data === 'string') setError(data.slice(0, 100))
       if (transient || type !== 'storage-change') return
-      applyStorageChange(file.id, data).catch(() => {
+      try {
+        applyStorageChange(file.id, data)
+      } catch {
         warn('应用数据未保存，请检查浏览器存储空间。')
-      })
+      }
     }
     const stopWatching = transient
       ? undefined

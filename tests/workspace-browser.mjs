@@ -261,15 +261,15 @@ try {
     { id: 'image-3', name: '奖品图集', layer: 'prizes', columns: 3, rows: 2 },
   ]
   const layerStep = (i, status = 'running', extra = {}) =>
-    step('layer' + i, 'alex', 'image', '生成图片 · ' + layers[i].name, {
+    step('layer' + i, 'alex', 'image', '生成图片 · ' + (extra.name ?? layers[i].name), {
       status,
       image: { ...layers[i], ...extra },
     })
-  const paint = async (height) => {
+  const paint = async (height, color = '#df3232ff') => {
     const webp = await sharp({ create: { width: 24, height, channels: 4, background: '#00000000' } })
       .composite([
         {
-          input: { create: { width: 6, height: 6, channels: 4, background: '#df3232ff' } },
+          input: { create: { width: 6, height: 6, channels: 4, background: color } },
           left: 9,
           top: height - 7,
         },
@@ -382,6 +382,94 @@ try {
   await page.keyboard.press('Escape')
   console.log('PASS · 续改、手动编辑和克隆后保留原图分格，替换图不沿用旧信息，不复制执行记录')
 
+  // Four separate jobs start together. Their images can arrive in any order.
+  const splitLayers = [
+    layers[0],
+    { ...layers[1], layer: 'boxes', name: '礼盒盒身' },
+    { ...layers[1], id: 'image-3', layer: 'lids', name: '独立盒盖' },
+    { ...layers[2], id: 'image-4' },
+  ]
+  const pieces = [{ src, width: 8, height: 6 }, props, await paint(8, '#34a453ff'), prizes]
+  const split = await start()
+  split.write(plan() + begin() + splitLayers.map((layer, i) => layerStep(i, 'running', layer)).join(''))
+  await gallery.locator('.artwork-pending').nth(3).waitFor()
+  assert.deepEqual(await gallery.locator('.artwork-layer').allTextContents(), [
+    '背景',
+    '盒身透明图集 · 3 格',
+    '盒盖透明图集 · 3 格',
+    '奖品透明图集 · 6 格',
+  ])
+  for (const [index, i] of [2, 0, 3, 1].entries()) {
+    split.write(layerStep(i, 'done', { ...splitLayers[i], ...pieces[i] }))
+    await gallery.getByRole('button', { name: '查看大图 · ' + splitLayers[i].name }).waitFor()
+    assert.equal(await gallery.locator('.artwork-pending').count(), 3 - index)
+  }
+  async function checkPair(panel) {
+    assert.ok(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth))
+    const tile = (layer) =>
+      panel
+        .locator('[data-layer=' + layer + '] img')
+        .first()
+        .boundingBox()
+    const [lid, box] = await Promise.all([tile('lids'), tile('boxes')])
+    assert.ok(
+      lid &&
+        box &&
+        lid.y + lid.height <= box.y &&
+        lid.x === box.x &&
+        lid.width === box.width &&
+        lid.height === box.height,
+    )
+  }
+  await checkPair(gallery)
+  await page.setViewportSize({ width: 320, height: 568 })
+  await button('作品').click()
+  await checkPair(gallery)
+  for (const i of [1, 2]) {
+    const { name, id } = splitLayers[i]
+    await gallery.getByRole('button', { name: '查看大图 · ' + name }).click()
+    const sheet = page.getByRole('dialog', { name })
+    await sheet.getByRole('button', { name: '查看第 2 格' }).click()
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      sheet.getByRole('link', { name: '下载单格' }).click(),
+    ])
+    assert.equal(download.suggestedFilename(), id + '-2.png')
+    const rgba = await sharp(await download.path())
+      .raw()
+      .toBuffer()
+    assert.equal(rgba[3], 0)
+    assert.deepEqual([...rgba.subarray(36, 40)], i === 1 ? [223, 50, 50, 255] : [52, 164, 83, 255])
+    await page.keyboard.press('Escape')
+  }
+  await page.setViewportSize({ width: 1440, height: 860 })
+  // The generated source can reference the layers in a different order.
+  const fourImages = [3, 2, 1, 0].map((i) => '<img hidden alt="" src="' + pieces[i].src + '">').join('')
+  split.end(handoff() + review() + result(html('分离盒盖').replace('<body>', '<body>' + fourImages)))
+  await ready.waitFor()
+  await button('稍后').click()
+  await page.reload()
+  await button('素材').click()
+  await assets.locator('.asset-inspect').nth(3).waitFor()
+  await checkPair(assets)
+  await page.setViewportSize({ width: 320, height: 568 })
+  await button('作品').click()
+  await checkPair(assets)
+  assert.ok(
+    await assets.locator('.asset-card:has(.asset-inspect)').evaluateAll((cards) =>
+      cards.every((card) => {
+        const label = card.querySelector('.asset-caption b').getBoundingClientRect()
+        return (
+          label.width > 0 && label.right <= card.querySelector('.asset-inspect').getBoundingClientRect().left
+        )
+      }),
+    ),
+  )
+  await page.setViewportSize({ width: 1440, height: 860 })
+  await page.getByLabel('搜索素材').fill('盒盖')
+  assert.equal(await assets.locator('.asset-card').count(), 1)
+  console.log('PASS · 四图乱序到达，盒盖和盒身在预览与交付后上下对应，分别下载透明单格')
+
   const first = await start()
   first.write(plan() + begin())
   const remove = '跳过这条测试消息'
@@ -454,6 +542,8 @@ try {
     layerStep(0, 'running', { columns: 2, rows: 1 }),
     layerStep(2, 'running', prizes),
     layerStep(2, 'running', { layer: 'mystery' }),
+    layerStep(1, 'running', { layer: 'boxes', rows: 2 }),
+    layerStep(1, 'running', { layer: 'lids', rows: 0 }),
   ]) {
     const invalid = await start()
     invalid.end(plan() + begin() + malformed)

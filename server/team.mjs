@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { actions, callPage, result, valid } from './page-actions.mjs'
 import { imageDeadlineMs, teamTools } from './team-channel.mjs'
 import { collectImages, illustration, illustrationGuide, illustrationTitle } from './page-art.mjs'
-import { sceneGuide, artDirection, sceneJobs, compositionGuide } from './scene.mjs'
+import { sceneGuide, artDirection, sceneJobs, compositionGuide, pairGuide } from './scene.mjs'
 
 const names = { mike: 'Mike', emma: 'Emma', bob: 'Bob', alex: 'Alex' }
 const interaction =
@@ -203,7 +203,7 @@ export function createTeam(
     end(id, 'done')
     return result('已保存设计说明。')
   }
-  async function render({ name, prompt, budget, layout }) {
+  async function render({ name, prompt, budget, layout }, geometry) {
     // Reserve before awaiting the independent workers; completion order is arbitrary.
     const image = { id: 'image-' + ++sequence, name, ...layout }
     const step = start('alex', 'image', '生成图片 · ' + name, '正在通过 Codex 生成原创素材。', { image })
@@ -211,7 +211,7 @@ export function createTeam(
     const task = signal ? AbortSignal.any([signal, deadline]) : deadline
     try {
       task.throwIfAborted()
-      const { src, width, height, matted } = await renderImage(prompt, budget, task, layout)
+      const { src, width, height, matted, frames } = await renderImage(prompt, budget, task, layout)
       task.throwIfAborted()
       if (closed || complete || signal?.aborted) return refuse('会话已结束。')
       if (
@@ -224,6 +224,7 @@ export function createTeam(
         (layout?.columns && (width % layout.columns || width * layout.rows !== height * layout.columns))
       )
         throw Error('图片返回无效')
+      if (frames && (layout?.layer === 'boxes' || layout?.layer === 'lids')) geometry[layout.layer] = frames
       images.set(image.id, src)
       created.add(src)
       const info =
@@ -288,9 +289,12 @@ export function createTeam(
           prompt: args.prompt,
           budget: (created.size ? 58 : 136) * 1024,
         })
-      const results = await Promise.all(sceneJobs(args).map(render))
+      const geometry = {}
+      const results = await Promise.all(sceneJobs(args).map((job) => render(job, geometry)))
       const message = result(
-        compositionGuide + (args.prizes.length === 5 ? '奖品图集第六格是装饰，不计入奖池。' : ''),
+        compositionGuide +
+          pairGuide(geometry) +
+          (args.prizes.length === 5 ? '奖品图集第六格是装饰，不计入奖池。' : ''),
         results.every((r) => r.isError),
       )
       for (const r of results) message.content.push(...r.content)

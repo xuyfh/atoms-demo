@@ -4,6 +4,8 @@ import { MemberFace } from './TeamFaces'
 import { members, type Actor } from './team'
 import './team-picker.css'
 
+const teamUsage = '协作和按需生图会额外使用本机 Codex 额度。每个方案最多生成 4 张图。'
+
 export type TeamControls = {
   available: boolean
   team: boolean
@@ -31,9 +33,7 @@ export function TeamMenu({ available, team, setTeam, teamExample }: TeamControls
       </button>
       <small id={id}>
         Mike 协调团队，输入 @ 指定协作重点。
-        {available
-          ? '协作和按需生图会额外使用本机 Codex 额度。分层场景可同时生成 3 张图。'
-          : '启用需连接并选用本机 Codex CLI。'}
+        {available ? teamUsage : '启用需连接并选用本机 Codex CLI。'}
       </small>
       <button onClick={teamExample}>
         <PlayCircle />
@@ -248,7 +248,7 @@ export function TeamPicker({ controls, field, input, update, submit, busy, queue
                 <b>请先开启团队模式，再 @ 成员</b>
                 <small>
                   {available
-                    ? 'Mike 将协调团队。协作和按需生图会额外使用本机 Codex 额度，分层场景可同时生成 3 张图。'
+                    ? 'Mike 将协调团队。' + teamUsage
                     : '团队模式需要本机 Codex CLI。可以先看一次协作回放。'}
                 </small>
                 {available ? (

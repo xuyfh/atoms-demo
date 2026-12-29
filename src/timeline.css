@@ -249,6 +249,32 @@
   object-fit: contain;
   min-height: 0;
 }
+/* Align each lid with its matching body in the live and saved galleries.
+   Stream order stays unchanged in the adjacent timeline. */
+.asset-grid[data-paired='true'],
+.generated-art > div[data-paired='true'] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+[data-paired='true'] > [data-layer='lids'] {
+  grid-area: 1 / 2;
+}
+[data-paired='true'] > [data-layer='boxes'] {
+  grid-area: 2 / 2;
+}
+@container (max-width: 540px) {
+  .asset-grid[data-paired='true'] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  [data-paired='true'] > :is([data-layer='lids'], [data-layer='boxes']) {
+    grid-column: 1 / -1;
+  }
+  .generated-art [data-paired='true'] > [data-layer='lids'] {
+    grid-row: 2;
+  }
+  .generated-art [data-paired='true'] > [data-layer='boxes'] {
+    grid-row: 3;
+  }
+}
 .artwork-dialog {
   width: min(900px, 94vw);
   overflow-wrap: anywhere;

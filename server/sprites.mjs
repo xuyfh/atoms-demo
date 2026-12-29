@@ -142,6 +142,7 @@ export async function encodeSprites(input, budget, { columns, rows } = {}) {
   const inner = cell - 2 * Math.ceil(cell * 0.045)
   const atlas = { width: columns * cell, height: rows * cell, channels: 4 }
   const pixels = Buffer.alloc(atlas.width * atlas.height * 4)
+  const frames = []
   for (const [i, box] of boxes.entries()) {
     const tile = await sharp(data, { raw: { width, height, channels } })
       .extract(box)
@@ -151,10 +152,11 @@ export async function encodeSprites(input, budget, { columns, rows } = {}) {
     const { width: w, height: h } = tile.info
     const x = (i % columns) * cell + Math.floor((cell - w) / 2)
     const y = Math.floor(i / columns) * cell + Math.floor((cell - h) / 2)
+    frames.push({ x: (x % cell) / cell, y: (y % cell) / cell, width: w / cell, height: h / cell })
     for (let line = 0; line < h; line++)
       tile.data.copy(pixels, 4 * ((y + line) * atlas.width + x), line * w * 4, (line + 1) * w * 4)
   }
   const grid = { columns, rows }
   const output = await encodeRaster({ data: pixels, info: atlas }, budget, grid)
-  return { ...output, ...grid, ...(matted ? { matted: true } : {}) }
+  return { ...output, ...grid, frames, ...(matted ? { matted: true } : {}) }
 }

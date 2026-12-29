@@ -49,7 +49,7 @@ function parseImage(raw: unknown, status: Step['status']): GeneratedImage | unde
     if (typeof layer !== 'string' || !Object.hasOwn(imageLayers, layer)) throw Error(invalid)
     request.layer = layer
   }
-  if (layer === 'props' || layer === 'prizes') {
+  if (layer && layer !== 'background') {
     if (
       !columns ||
       !Number.isInteger(columns) ||
@@ -58,7 +58,7 @@ function parseImage(raw: unknown, status: Step['status']): GeneratedImage | unde
       !rows ||
       !Number.isInteger(rows) ||
       rows < 1 ||
-      rows > 2
+      rows > (layer === 'prizes' ? 2 : 1)
     )
       throw Error(invalid)
     request.columns = columns

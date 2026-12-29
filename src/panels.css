@@ -322,6 +322,26 @@
   object-fit: contain;
   pointer-events: none;
 }
+.asset-grid[data-paired='true'] .asset-preview {
+  aspect-ratio: 1.9;
+}
+@container (max-width: 540px) {
+  .asset-grid[data-paired='true'] :is([data-layer='lids'], [data-layer='boxes']) .asset-preview {
+    aspect-ratio: 3;
+  }
+  .asset-grid[data-paired='true'] .asset-preview img {
+    padding: 5px;
+  }
+}
+.asset-grid[data-paired='true'] .asset-card:has(.asset-inspect) .asset-caption {
+  padding-right: 136px;
+}
+.asset-grid[data-paired='true'] .asset-inspect {
+  position: absolute;
+  bottom: 12px;
+  right: 48px;
+  margin: 0;
+}
 .asset-card > .icon {
   position: absolute;
   bottom: 10px;

@@ -20,7 +20,7 @@ import {
   SquareTerminal,
 } from 'lucide-react'
 import { ArtworkDialog, Dialog } from './Dialogs'
-import { layerIndex } from './layers'
+import { hasBoxPair, layerIndex } from './layers'
 import { current as currentFile, type AppFile, type GeneratedImage, type Project } from './model'
 import { Timeline } from './Timeline'
 import './panels.css'
@@ -257,7 +257,7 @@ function AssetCard({
   const name = generated?.name ?? asset.name
   const title = '下载 ' + name + ' 为 PNG'
   return (
-    <article className="asset-card">
+    <article className="asset-card" data-layer={generated?.layer}>
       <button
         className="asset-select"
         aria-label={'选择 ' + name}
@@ -408,7 +408,10 @@ export function Assets({
         {visible && <small>{visible.length} 项</small>}
       </div>
       {visible?.length ? (
-        <div className={'asset-' + layout}>
+        <div
+          className={'asset-' + layout}
+          data-paired={layout === 'grid' && hasBoxPair(visible.map((asset) => layers.get(asset.src)))}
+        >
           {visible.map((asset) => (
             <AssetCard
               key={asset.src}

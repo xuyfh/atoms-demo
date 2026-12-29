@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { gunzipSync } from 'node:zlib'
 import { chromium } from 'playwright'
 
@@ -110,8 +111,24 @@ try {
   const shared = await open(visitor, hash, '湖畔旅行')
   await shared.frame.locator('html.dark.cards').waitFor({ state: 'attached' })
   assert.equal(await shared.frame.getByText('仅作者可见').count(), 0)
+  // Existing visitors may still have one JSON snapshot from a previous release.
+  const legacy = 'forma:sandbox:shared:' + createHash('sha256').update(html).digest('hex')
+  await shared.tab.evaluate((key) => {
+    localStorage.setItem(key, JSON.stringify({ keep: '旧', change: '旧', remove: '旧' }))
+  }, legacy)
+  await shared.tab.reload()
+  const readLegacy = () =>
+    shared.frame
+      .locator('#add')
+      .evaluate(() => ['keep', 'change', 'remove'].map((k) => localStorage.getItem(k)))
+  assert.deepEqual(await readLegacy(), ['旧', '旧', '旧'])
+  await shared.frame.locator('#add').evaluate(() => {
+    localStorage.setItem('change', '新')
+    localStorage.removeItem('remove')
+  })
   await add(shared.frame, '访客添加')
   await shared.tab.reload()
+  assert.deepEqual(await readLegacy(), ['旧', '新', null])
   await shared.frame.getByText('访客添加').waitFor()
   const local = await open(author, hash, '湖畔旅行')
   assert.equal(await local.frame.getByText(/仅作者可见|访客添加/).count(), 0)
@@ -175,16 +192,141 @@ try {
       }),
     )
   }
-  await Promise.all(
-    pair.map(async ({ tab }) => {
-      const preview = tab.frames().find((frame) => frame.parentFrame() === tab.mainFrame())
-      await preview.waitForFunction(() => localStorage.length === 8)
-    }),
-  )
+  async function checkStorage(count, entries = []) {
+    await Promise.all(
+      pair.map(async ({ tab, frame }) => {
+        await frame.locator('#history').waitFor()
+        const preview = tab.frames().find((frame) => frame.parentFrame() === tab.mainFrame())
+        await preview.waitForFunction((n) => localStorage.length === n, count)
+        const actual = await preview.evaluate(
+          (keys) => keys.map((key) => [key, localStorage.getItem(key)]),
+          entries.map(([key]) => key),
+        )
+        assert.deepEqual(actual, entries)
+      }),
+    )
+  }
+  await checkStorage(8)
   await Promise.all(pair.map((tab) => history(tab, 8)))
   await Promise.all(pair.map(({ tab }) => tab.reload()))
   await Promise.all(pair.map((tab) => history(tab, 8)))
   console.log('PASS · 双标签同时抽奖，打开记录和刷新后都保留双方结果')
+
+  // A stale read-modify-write of the entire sandbox can lose an unrelated key.
+  const batch = Array.from({ length: 200 }, (_, i) => ['batch:' + i, 'value:' + i])
+  await Promise.all(
+    pair.map(({ frame }, i) =>
+      frame.locator('#history').evaluate(
+        (_, entries) => {
+          for (const [key, value] of entries) localStorage.setItem(key, value)
+        },
+        batch.slice(i * 100, (i + 1) * 100),
+      ),
+    ),
+  )
+  await checkStorage(208, batch)
+  await Promise.all(pair.map(({ tab }) => tab.reload()))
+  await checkStorage(208, batch)
+  await left.frame.locator('#history').evaluate(() => localStorage.removeItem('batch:0'))
+  await checkStorage(207, [['batch:0', null], ...batch.slice(1)])
+  await right.frame.locator('#history').evaluate(() => localStorage.clear())
+  await checkStorage(0)
+  await Promise.all(pair.map(({ tab }) => tab.reload()))
+  await checkStorage(0)
+  await shared.tab.reload()
+  await shared.frame.getByText('访客添加').waitFor()
+  console.log('PASS · 双标签并发写入 200 项，刷新后逐键一致，删除和清空仅影响当前作品')
+
+  const { tab: stage, frame: unbox } = await open(visitor, '#sample=1.unbox-1', '圣诞惊喜礼盒')
+  const gifts = unbox.locator('.gift')
+  const prizes = ['围巾雪人', '圣诞金铃', '姜饼人', '松树水晶球', '小驯鹿', '糖果圣诞袜']
+  await unbox.locator('#scene').evaluate((img) => img.decode())
+  for (const [i, [width, height]] of [
+    [1920, 540],
+    [1680, 720],
+    [375, 740],
+    [320, 568],
+    [568, 320],
+    [1366, 768],
+  ].entries()) {
+    await stage.setViewportSize({ width, height })
+    const reduced = i === 4
+    await stage.emulateMedia({ reducedMotion: reduced ? 'reduce' : 'no-preference' })
+    await unbox
+      .locator('#scene')
+      .evaluate((img) => new Promise((resolve) => requestAnimationFrame(() => resolve())))
+    const fits = await unbox.locator('#scene').evaluate((img) => {
+      const r = img.getBoundingClientRect(),
+        ratio = img.naturalWidth / img.naturalHeight
+      if (innerWidth / innerHeight < ratio) return getComputedStyle(img).objectFit === 'cover'
+      const side = document.querySelector('.far')
+      return (
+        Math.abs(r.width / r.height - ratio) < 0.002 &&
+        Math.abs(r.left * 2 + r.width - innerWidth) < 1 &&
+        getComputedStyle(side).display !== 'none' &&
+        getComputedStyle(side).objectFit === 'cover'
+      )
+    })
+    assert.ok(fits)
+    const pick = gifts.nth(i % 3)
+    const pose = await pick.evaluate((button, n) => {
+      // Only override the next draw in this isolated test frame.
+      const next = Math.random
+      Math.random = () => {
+        Math.random = next
+        return (n + 0.5) / 6
+      }
+      button.click()
+      const lid = button.querySelector('.lid')
+      const body = button.querySelector('.box')
+      const award = button.querySelector('span.temp:not(.shine)')
+      const path = lid.getAnimations()[0].effect.getKeyframes()
+      for (const other of document.querySelectorAll('.gift')) other.click()
+      return {
+        paired:
+          lid.style.backgroundImage.includes(document.querySelector('#lids').src) &&
+          body.style.backgroundImage.includes(document.querySelector('#boxes').src) &&
+          lid.style.backgroundPosition === body.style.backgroundPosition,
+        steady: body.getAnimations().length === 0,
+        turns: path.some((k) => k.transform?.includes('rotate')),
+        locked: document.querySelectorAll('.gift[aria-disabled=true]').length,
+        award: award.style.backgroundPosition,
+      }
+    }, i)
+    assert.deepEqual(pose, {
+      paired: true,
+      steady: true,
+      turns: !reduced,
+      locked: 3,
+      award: (i % 3) * 50 + '% ' + (i > 2 ? 100 : 0) + '%',
+    })
+    const again = unbox.locator('#again')
+    await again.waitFor()
+    assert.equal(await unbox.locator('#result strong').innerText(), prizes[i])
+    assert.equal(
+      await unbox.locator('#result span').evaluate((el) => el.style.backgroundPosition),
+      pose.award,
+    )
+    await again.press('Enter')
+    await unbox.locator('.gift:focus:not([aria-disabled])').waitFor()
+    assert.ok(
+      await pick.evaluate(
+        (el) =>
+          el.matches(':focus') &&
+          !el.querySelector('.temp') &&
+          el.querySelector('.lid').getAnimations().length === 0,
+      ),
+    )
+  }
+  await stage.reload()
+  await unbox.locator('#log').click()
+  assert.deepEqual(
+    await unbox
+      .locator('#result article')
+      .evaluateAll((rows) => rows.map((r) => r.childNodes[1].textContent)),
+    prizes.toReversed(),
+  )
+  console.log('PASS · 实录盒身与盒盖独立、六种奖品一致、复位和超宽屏等比显示')
 
   const bad = await visitor.newPage()
   await bad.goto(localView + '#app=1.broken')

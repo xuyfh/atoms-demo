@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { createTeam } from '../server/team.mjs'
 import { forward, openChannel } from '../server/team-channel.mjs'
+import { pairPlacement } from '../server/scene.mjs'
 
 const [mike, emma, bob, alex] = ['PRIVATE-root', 'PRIVATE-1', 'PRIVATE-2', 'PRIVATE-3']
 const brief = '请创建计数器。PRIVATE-brief'
@@ -20,7 +21,7 @@ const design = '计数使用整数表示。'
 const delivered = '已实现计数并检查脚本。'
 const reviewed = '已复核按钮和数据更新逻辑。'
 
-async function fixture(t, { existing = false, recipient, renderImage, signal } = {}) {
+async function fixture(t, { previous, recipient, renderImage, signal } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'forma-worker-'))
   let channel
   t.after(async () => {
@@ -31,7 +32,7 @@ async function fixture(t, { existing = false, recipient, renderImage, signal } =
     }
   })
   await writeFile(join(root, 'brief.txt'), brief, { mode: 0o600 })
-  if (existing) await writeFile(join(root, 'index.html'), page, { mode: 0o600 })
+  if (previous) await writeFile(join(root, 'index.html'), previous, { mode: 0o600 })
   const steps = []
   const drafts = []
   const team = createTeam(
@@ -39,9 +40,9 @@ async function fixture(t, { existing = false, recipient, renderImage, signal } =
     (step) => steps.push(step),
     recipient,
     contract,
-    existing,
+    !!previous,
     (html) => drafts.push(html),
-    { renderImage, signal },
+    { previous, renderImage, signal },
   )
   channel = await openChannel(root, team.call)
   const send = (params) => forward(channel.path, params)
@@ -237,7 +238,7 @@ test('design notes cannot count as a page, and a failing team check can be repai
 })
 
 test('parallel plans feed the engineer, a changed page needs a fresh check and a final full review', async (t) => {
-  const { team, steps, root, spawn, call, deny } = await fixture(t, { existing: true, recipient: 'emma' })
+  const { team, steps, root, spawn, call, deny } = await fixture(t, { previous: page, recipient: 'emma' })
   await call(mike, 'read_brief')
   await call(mike, 'create_plan', { tasks })
   spawn([emma, bob, alex])
@@ -550,9 +551,35 @@ const scene = {
   prizes: ['围巾', '糖果', '铃铛', '雪人', '小熊', '姜饼'],
 }
 const sceneLayers = ['background', 'props', 'prizes']
+const separate = {
+  ...scene,
+  parts: 'separate-lids',
+  props: ['绯红与金缎带', '靛蓝与银缎带', '松绿与红缎带'],
+}
+const separateLayers = ['background', 'boxes', 'lids', 'prizes']
 const pixels = {
   background: sampleImage,
   props: { src: 'data:image/webp;base64,REVG', width: 300, height: 100 },
+  boxes: {
+    src: 'data:image/webp;base64,SktM',
+    width: 360,
+    height: 120,
+    frames: [
+      { x: 0.05, y: 0.18, width: 0.9, height: 0.64 },
+      { x: 0.12, y: 0.05, width: 0.75, height: 0.9 },
+      { x: 0.05, y: 0.13, width: 0.9, height: 0.73 },
+    ],
+  },
+  lids: {
+    src: 'data:image/webp;base64,TU5P',
+    width: 240,
+    height: 80,
+    frames: [
+      { x: 0.05, y: 0.28, width: 0.9, height: 0.43 },
+      { x: 0.05, y: 0.2, width: 0.9, height: 0.6 },
+      { x: 0.05, y: 0.32, width: 0.9, height: 0.36 },
+    ],
+  },
   prizes: { src: 'data:image/webp;base64,R0hJ', width: 300, height: 200 },
 }
 const withImages = (...sources) =>
@@ -560,8 +587,8 @@ const withImages = (...sources) =>
 
 // Keep every worker pending until the test explicitly settles its layer.
 // A serial implementation must fail the concurrency assertion, never hang teardown.
-async function startScene(t, { verified = false } = {}) {
-  const gates = Object.fromEntries(sceneLayers.map((key) => [key, Promise.withResolvers()]))
+async function startScene(t, { verified = false, request = scene, layers = sceneLayers } = {}) {
+  const gates = Object.fromEntries(layers.map((key) => [key, Promise.withResolvers()]))
   const started = Promise.withResolvers()
   const controller = new AbortController()
   const calls = []
@@ -578,14 +605,14 @@ async function startScene(t, { verified = false } = {}) {
     await fixture.call(alex, 'write_page', { html: page })
     await fixture.call(alex, 'check_page')
   }
-  const response = fixture.send({ _meta: { threadId: alex }, name: 'generate_scene', arguments: scene })
+  const response = fixture.send({ _meta: { threadId: alex }, name: 'generate_scene', arguments: request })
   await Promise.race([started.promise, response])
   await new Promise((resolve) => setImmediate(resolve))
-  if (calls.length !== 3) {
+  if (calls.length !== layers.length) {
     const count = calls.length
-    for (const key of sceneLayers) gates[key].resolve(pixels[key])
+    for (const key of layers) gates[key].resolve(pixels[key])
     await response
-    assert.fail('Expected three simultaneous workers before any image was returned; saw ' + count)
+    assert.equal(count, layers.length, 'All workers must start before any image is returned')
   }
   return { ...fixture, response, controller, calls, gates }
 }
@@ -652,6 +679,135 @@ test('scene generation binds out-of-order completions to their original layer an
   assert.equal(team.finish(false), true)
 })
 
+test('separate lids keep their box order across four parallel renders, review and a later edit', async (t) => {
+  const { calls, gates, response, steps, call, deny, drafts, team } = await startScene(t, {
+    request: separate,
+    layers: separateLayers,
+  })
+  for (const layer of ['lids', 'prizes', 'background', 'boxes']) {
+    gates[layer].resolve(pixels[layer])
+    await new Promise((resolve) => setImmediate(resolve))
+  }
+  const reply = await response
+  assert.equal(reply.isError, false)
+  assert.deepEqual(
+    calls.map(({ spec }) => spec.layer),
+    separateLayers,
+  )
+  assert.ok(calls.every(({ prompt, budget }) => prompt.includes(separate.style) && budget > 0))
+  assert.ok(calls.reduce((sum, job) => sum + job.budget, 0) < 256 * 1024)
+  const [, boxes, lids] = calls
+  assert.notEqual(boxes.prompt, lids.prompt)
+  for (const { spec, prompt } of [boxes, lids]) {
+    assert.deepEqual([spec.columns, spec.rows], [separate.props.length, 1])
+    const offsets = separate.props.map((item) => prompt.indexOf(item))
+    assert.ok(offsets.every((offset, i) => offset >= 0 && (!i || offset > offsets[i - 1])))
+  }
+  const ready = steps.filter((s) => s.kind === 'image' && s.status === 'done')
+  assert.deepEqual(
+    ready.map((s) => s.image.layer),
+    ['lids', 'prizes', 'background', 'boxes'],
+  )
+  const images = reply.content.filter((part) => part.type === 'image')
+  assert.equal(images.length, 4)
+  const pairs = pixels.boxes.frames.map((body, i) => pairPlacement(body, pixels.lids.frames[i]))
+  assert.ok(reply.content.some((part) => part.text?.includes(JSON.stringify(pairs))))
+  for (const [i, layer] of separateLayers.entries()) {
+    const { image } = ready.find((s) => s.image.layer === layer)
+    assert.equal(image.id, 'image-' + (i + 1))
+    assert.equal(image.src, pixels[layer].src)
+    assert.equal(images[i].data, image.src.split(',')[1])
+  }
+  await deny(alex, 'generate_scene', separate)
+  await deny(alex, 'generate_scene', scene)
+  await deny(alex, 'generate_image', artDescription)
+  assert.equal(calls.length, 4)
+
+  // Four tags are insufficient when either the body or the lid is reused twice.
+  const [back, body, top, prize] = separateLayers.map((_, i) => '{{image-' + (i + 1) + '}}')
+  for (const duplicate of [body, top]) {
+    await call(alex, 'write_page', { html: withImages(back, duplicate, duplicate, prize) })
+    await call(alex, 'check_page')
+    await deny(alex, 'submit_work', { summary: delivered })
+  }
+  assert.deepEqual(drafts, [])
+  const document = withImages(body, top, back, prize)
+  await call(alex, 'write_page', { html: document })
+  await call(alex, 'check_page')
+  await call(alex, 'submit_work', { summary: delivered })
+  assert.equal(await call(mike, 'read_page'), document)
+  await call(mike, 'submit_work', { summary: reviewed })
+  team.accept({ type: 'turn.completed' })
+  assert.equal(team.finish(false), true)
+  const previous = withImages(pixels.boxes.src, pixels.lids.src, pixels.background.src, pixels.prizes.src)
+  assert.deepEqual(drafts, [previous])
+
+  // A new session numbers images in the saved DOM order. A text-only change
+  // must keep both parts and their original bytes without regenerating any.
+  const next = await fixture(t, { previous, renderImage: () => assert.fail('unexpected render') })
+  await next.call(mike, 'read_brief')
+  await next.call(mike, 'create_plan', { tasks: [alexTask] })
+  next.spawn([alex])
+  await next.call(alex, 'take_task', { role: 'alex' })
+  assert.equal(await next.call(alex, 'read_page'), withImages(back, body, top, prize))
+  await next.call(alex, 'edit_page', { edits: [{ find: '计数', replace: '开盒' }] })
+  await next.call(alex, 'check_page')
+  await next.call(alex, 'submit_work', { summary: delivered })
+  assert.deepEqual(next.drafts, [previous.replace('计数', '开盒')])
+  assert.ok(!next.steps.some((s) => s.kind === 'image'))
+})
+
+test('different sheet sizes still produce centred lids covering the entire rim inside each button', () => {
+  const edges = ({ x, y, width, height }, [left, top, size]) => ({
+    left: left + x * size,
+    right: left + (x + width) * size,
+    top: top + y * size,
+    bottom: top + (y + height) * size,
+  })
+  for (const [i, body] of pixels.boxes.frames.entries()) {
+    const cap = pixels.lids.frames[i]
+    const placement = pairPlacement(body, cap)
+    const box = edges(body, placement.box),
+      lid = edges(cap, placement.lid)
+    for (const rect of [box, lid]) {
+      assert.ok(rect.left >= 0 && rect.top >= 0 && rect.right <= 100 && rect.bottom <= 100)
+      assert.ok(Math.abs((rect.left + rect.right) / 2 - 50) < 0.02)
+    }
+    assert.ok(Math.abs(placement.rim - box.top) < 0.02)
+    assert.ok(lid.left < box.left && lid.right > box.right)
+    assert.ok(lid.top < box.top && box.top < lid.bottom && lid.bottom < box.bottom)
+  }
+})
+
+test('a bad lid grid does not invent pairs or renumber the other three successful layers', async (t) => {
+  const { send, steps, deny, call, drafts } = await imageTeam(
+    t,
+    async (_prompt, _budget, _signal, { layer }) => {
+      if (layer === 'lids')
+        throw Object.assign(Error('PRIVATE provider log'), { code: 'INVALID_SPRITE_LAYOUT' })
+      return pixels[layer]
+    },
+  )
+  const reply = await send({ _meta: { threadId: alex }, name: 'generate_scene', arguments: separate })
+  assert.equal(reply.isError, false)
+  const failed = steps.filter((s) => s.kind === 'image' && s.status === 'failed')
+  assert.deepEqual(
+    failed.map((s) => s.image.layer),
+    ['lids'],
+  )
+  assert.match(failed[0].detail, /无法可靠分离/)
+  const text = reply.content.map((part) => part.text).join('\n')
+  assert.doesNotMatch(JSON.stringify([reply, steps]), /PRIVATE/)
+  assert.ok(text.includes(failed[0].detail))
+  assert.doesNotMatch(text, /"rim":|\{\{image-3\}\}/)
+  assert.match(text, /\{\{image-4\}\}/)
+  await deny(alex, 'write_page', { html: withImages('{{image-3}}') })
+  await call(alex, 'write_page', { html: withImages('{{image-1}}', '{{image-2}}', '{{image-4}}') })
+  await call(alex, 'check_page')
+  await call(alex, 'submit_work', { summary: delivered })
+  assert.deepEqual(drafts, [withImages(pixels.background.src, pixels.boxes.src, pixels.prizes.src)])
+})
+
 test('scene input and role failures spend nothing, and a prior single image rules out a scene', async (t) => {
   let calls = 0
   const { deny, call, spawn } = await fixture(t, {
@@ -679,12 +835,16 @@ test('scene input and role failures spend nothing, and a prior single image rule
     { background: '' },
     { props: [1] },
     { prizes: [''] },
+    { parts: 'lids' },
+    { parts: true },
+    { parts: 'separate-lids', lids: scene.props },
     { path: '/tmp/PRIVATE' },
   ])
     await deny(alex, 'generate_scene', { ...scene, ...invalid })
   assert.equal(calls, 0)
   await call(alex, 'generate_image', artDescription)
   await deny(alex, 'generate_scene', scene)
+  await deny(alex, 'generate_scene', separate)
   assert.equal(calls, 1)
 })
 
@@ -696,7 +856,11 @@ test('one failed scene layer keeps both successful handles and never discloses p
       return pixels[layer]
     },
   )
-  const reply = await send({ _meta: { threadId: alex }, name: 'generate_scene', arguments: scene })
+  const reply = await send({
+    _meta: { threadId: alex },
+    name: 'generate_scene',
+    arguments: { ...scene, parts: 'whole' },
+  })
   assert.equal(reply.isError, false)
   const text = reply.content
     .filter((part) => part.type === 'text')
@@ -736,27 +900,38 @@ test('oversized pixels and non-square sprite cells cannot become usable scene as
   for (const id of [1, 2]) await deny(alex, 'write_page', { html: withImages('{{image-' + id + '}}') })
 })
 
-test('one cancellation interrupts all three scene workers and rejects late images', async (t) => {
-  const { calls, controller, gates, response, steps, team, drafts, deny } = await startScene(t, {
-    verified: true,
+for (const [request, layers] of [
+  [scene, sceneLayers],
+  [separate, separateLayers],
+]) {
+  test(`one cancellation interrupts all ${layers.length} scene workers and rejects late images`, async (t) => {
+    const { calls, controller, gates, response, steps, team, drafts, deny } = await startScene(t, {
+      verified: true,
+      request,
+      layers,
+    })
+    controller.abort(Error('PRIVATE client cancellation'))
+    for (const key of layers) {
+      if (key === 'lids') gates[key].reject(Error('PRIVATE cancelled renderer'))
+      else gates[key].resolve(pixels[key])
+    }
+    const reply = await response
+    assert.ok(calls.every(({ signal }) => signal.aborted))
+    assert.equal(reply.isError, true)
+    assert.ok(!reply.content.some((part) => part.type === 'image'))
+    assert.doesNotMatch(JSON.stringify([reply, steps]), /PRIVATE/)
+    // The previous successful check must not allow a queued submit after cancellation.
+    await deny(alex, 'submit_work', { summary: delivered })
+    assert.equal(team.finish(true), false)
+    assert.deepEqual(drafts, [])
+    const events = steps.filter((s) => s.kind === 'image')
+    assert.equal(events.length, layers.length * 2)
+    assert.ok(events.every((s) => s.image.src === undefined))
+    for (const key of layers) {
+      assert.deepEqual(
+        events.filter((s) => s.image.layer === key).map((s) => s.status),
+        ['running', 'cancelled'],
+      )
+    }
   })
-  controller.abort()
-  for (const key of sceneLayers) gates[key].resolve(pixels[key])
-  const reply = await response
-  assert.ok(calls.every(({ signal }) => signal.aborted))
-  assert.equal(reply.isError, true)
-  assert.ok(!reply.content.some((part) => part.type === 'image'))
-  // The previous successful check must not allow a queued submit after cancellation.
-  await deny(alex, 'submit_work', { summary: delivered })
-  assert.equal(team.finish(true), false)
-  assert.deepEqual(drafts, [])
-  const events = steps.filter((s) => s.kind === 'image')
-  assert.equal(events.length, 6)
-  assert.ok(events.every((s) => s.image.src === undefined))
-  for (const key of sceneLayers) {
-    assert.deepEqual(
-      events.filter((s) => s.image.layer === key).map((s) => s.status),
-      ['running', 'cancelled'],
-    )
-  }
-})
+}

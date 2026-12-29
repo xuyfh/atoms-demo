@@ -23,7 +23,13 @@ export interface TeamTask {
   title: string
   description: string
 }
-export const imageLayers = { background: '背景', props: '前景道具', prizes: '奖品' } as const
+export const imageLayers = {
+  background: '背景',
+  props: '前景道具',
+  boxes: '盒身',
+  lids: '盒盖',
+  prizes: '奖品',
+} as const
 export interface GeneratedImage {
   id: string
   name: string
@@ -99,7 +105,7 @@ export interface Revision {
   parent?: string
   summary: string
 }
-export type GameExample = 'christmas' | 'christmas-ai' | 'layers'
+export type GameExample = 'christmas' | 'christmas-ai' | 'layers' | 'unbox'
 export interface Project {
   lastAttempt?: Attempt
   example?: 'coffee' | 'team' | GameExample

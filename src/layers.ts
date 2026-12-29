@@ -1,5 +1,13 @@
 import type { AppFile, GeneratedImage, Project } from './model'
 
+// Pair a single matching set only. An edited page can contain several sets
+// or hide one of the sheets via search, in which case normal flow is safer.
+export function hasBoxPair(images: (GeneratedImage | undefined)[]) {
+  const lids = images.filter((image) => image?.layer === 'lids')
+  const boxes = images.filter((image) => image?.layer === 'boxes')
+  return lids.length === 1 && boxes.length === 1 && lids[0]?.columns === boxes[0]?.columns
+}
+
 // The index is local to a single immutable file. Edits always create a new
 // file, which must match the original src even if images move or are replaced.
 function imageSources(html: string) {

@@ -1,7 +1,21 @@
-import { blank, uid, type Project } from '../model'
+import { blank, uid, type GameExample, type Project } from '../model'
 import { inheritState } from '../store'
 
-async function sample(example: 'christmas-ai' | 'layers') {
+type CapturedGame = Exclude<GameExample, 'christmas'>
+
+async function sample(example: CapturedGame) {
+  if (example === 'unbox') {
+    const { recording, request } = await import('./unbox-run')
+    const { unboxPage } = await import('./unbox-page')
+    return {
+      recording,
+      request,
+      name: '圣诞礼盒 · 开盖抽奖',
+      html: unboxPage,
+      summary:
+        '任选一只礼盒，揭开盒盖查看奖品。点「4× 回放」可查看团队如何分别生成场景、盒身、盒盖和奖品。打开图集可逐格查看和下载透明素材。',
+    }
+  }
   if (example === 'layers') {
     const { recording, request } = await import('./layered-run')
     const { layeredPage } = await import('./layered-page')
@@ -26,7 +40,7 @@ async function sample(example: 'christmas-ai' | 'layers') {
   }
 }
 
-export async function gameExample(projects: Project[], example: 'christmas-ai' | 'layers'): Promise<Project> {
+export async function gameExample(projects: Project[], example: CapturedGame): Promise<Project> {
   const saved = projects.find((p) => p.example === example && p.versions[0]?.recorded)
   if (saved) return { ...saved, active: 0 }
   const { name, html, recording, request, summary } = await sample(example)
