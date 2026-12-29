@@ -15,11 +15,13 @@ import {
   FileText,
   FolderOpen,
   ListChecks,
+  LoaderCircle,
   SquareTerminal,
 } from 'lucide-react'
 import { Menu } from './Menu'
 import { Preview } from './Preview'
 import { MemberFace } from './TeamFaces'
+import { Artwork } from './Dialogs'
 import type { AppFile, Attempt, Run, Step, Variant } from './model'
 import { members } from './team'
 import './build-workspace.css'
@@ -239,6 +241,56 @@ export function BuildFiles({
   )
 }
 
+function GeneratedArt({ steps, pause, relative }: { steps: Step[]; pause: () => void; relative: boolean }) {
+  return (
+    <section className="generated-art" aria-label="图片生成记录">
+      <h2>
+        生成素材 <span>{steps.length} 项</span>
+      </h2>
+      <div>
+        {steps.map((step) => {
+          const { label, icon: State } = statuses[step.status]
+          const { image } = step
+          return (
+            <figure key={step.id} data-status={step.status}>
+              {image?.src ? (
+                <Artwork image={image} pause={pause} />
+              ) : (
+                <div className="artwork-pending" role="status">
+                  {step.status === 'running' ? (
+                    <>
+                      <LoaderCircle />
+                      正在生成图片
+                    </>
+                  ) : (
+                    <>
+                      <State />
+                      {label}
+                    </>
+                  )}
+                  {step.detail && <small>{step.detail}</small>}
+                </div>
+              )}
+              <figcaption>
+                <strong>{image?.name ?? step.title}</strong>
+                {image?.src && (
+                  <span>
+                    {image.width} × {image.height} · WebP
+                  </span>
+                )}
+                <span className="artwork-time">
+                  <Clock3 />
+                  <TaskTime step={step} relative={relative} />
+                </span>
+              </figcaption>
+            </figure>
+          )
+        })}
+      </div>
+    </section>
+  )
+}
+
 export function Terminal({ run }: { run?: Run }) {
   const commands = run?.steps.filter((step) => step.kind === 'command') ?? []
   return (
@@ -305,13 +357,18 @@ export function BuildWorkspace({ attempt, follow, setFollow, planRequest, drafts
   const draft = drafts[run.variant]
   const file = draft ?? previous
   const design = designText(run)
-  const artwork = !draft && run.steps.some((step) => step.illustration === 'winter-sky.avif')
+  const images = run.steps.filter((step) => step.kind === 'image')
+  const artwork =
+    images.length > 0 || (!draft && run.steps.some((step) => step.illustration === 'winter-sky.avif'))
+  const latestTool = run.steps
+    .filter((step) => step.kind === 'command' || step.kind === 'image' || step.illustration)
+    .at(-1)
   const tasks = assignments(run)
   const planning =
     run.status === 'running' && tasks.length > 0 && !tasks.some((t) => t.actor === 'alex' && t.step)
   const live = draft
     ? 'preview'
-    : hasRunView(run, 'terminal')
+    : latestTool?.kind === 'command'
       ? 'terminal'
       : artwork
         ? 'assets'
@@ -422,7 +479,15 @@ export function BuildWorkspace({ attempt, follow, setFollow, planRequest, drafts
               pause={() => open('code')}
             />
           )}
-          {view === 'assets' && (
+          {view === 'assets' && images.length > 0 && (
+            <GeneratedArt
+              key={run.variant}
+              steps={images}
+              pause={() => open('assets')}
+              relative={run.started === 0}
+            />
+          )}
+          {view === 'assets' && images.length === 0 && (
             <Suspense fallback={<div className="opening">正在打开…</div>}>
               <div className="studio-panel studio-assets">
                 <div className="panel-body">

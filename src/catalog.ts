@@ -23,6 +23,10 @@ for (const kind of kinds) {
 
 export async function presetFor(html: string) {
   for (const [key, render] of examples) if (render() === html) return key
+  if (html.includes('圣诞惊喜礼盒') && html.includes('data:image/webp;base64,')) {
+    const { snowPage } = await import('./examples/snow-page')
+    if (html === snowPage) return 'snow-1'
+  }
   if (html.includes('圣诞')) {
     const { winterPages } = await import('./examples/winter-pages')
     return Object.entries(winterPages).find(([, page]) => page === html)?.[0]
@@ -30,6 +34,7 @@ export async function presetFor(html: string) {
 }
 
 export async function presetPage(key: string) {
+  if (key === 'snow-1') return (await import('./examples/snow-page')).snowPage
   if (key === 'winter-1' || key === 'winter-2') {
     const { winterPages } = await import('./examples/winter-pages')
     return winterPages[key]

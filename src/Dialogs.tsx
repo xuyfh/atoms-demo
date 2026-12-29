@@ -4,6 +4,8 @@ import {
   Terminal,
   ChevronRight,
   CircleAlert,
+  Download,
+  ImageOff,
   History,
   Laptop,
   Pencil,
@@ -16,7 +18,7 @@ import {
   RotateCcw,
 } from 'lucide-react'
 import { providers, type Service } from './engine'
-import type { Project, Revision, Mode } from './model'
+import type { Project, Revision, Mode, GeneratedImage } from './model'
 
 export function Dialog({
   title,
@@ -55,6 +57,48 @@ export function Dialog({
         {children}
       </div>
     </dialog>
+  )
+}
+
+export function Artwork({ image, pause }: { image: GeneratedImage; pause?: () => void }) {
+  const [open, setOpen] = useState(false)
+  const [error, setError] = useState(false)
+  if (!image.src) return null
+  if (error)
+    return (
+      <span className="artwork-error">
+        <ImageOff />
+        图片无法预览
+      </span>
+    )
+  return (
+    <>
+      <button
+        className="artwork-thumbnail"
+        aria-label={'查看大图 · ' + image.name}
+        aria-haspopup="dialog"
+        onClick={() => {
+          pause?.()
+          setOpen(true)
+        }}
+      >
+        <img src={image.src} alt={image.name} onError={() => setError(true)} />
+      </button>
+      {open && (
+        <Dialog className="artwork-dialog" title={image.name} onClose={() => setOpen(false)}>
+          <img src={image.src} alt={image.name} />
+          <footer>
+            <span>
+              {image.width} × {image.height} · WebP
+            </span>
+            <a href={image.src} download={image.id + '.webp'}>
+              <Download />
+              下载图片
+            </a>
+          </footer>
+        </Dialog>
+      )}
+    </>
   )
 }
 
@@ -120,7 +164,8 @@ export function Settings({
         {s.mode === 'codex' && (
           <p className="muted">
             本机服务会把需求和当前网页源码交给 Codex CLI，使用已登录账号的额度。Codex
-            可在临时目录中读写网页、检查脚本。公开进度和操作记录随版本保存在当前浏览器。双方案会并行运行两个任务。单人模式格式检查失败时最多重试一次。团队模式按需启动子代理，会额外使用额度。
+            可在临时目录中读写网页、检查脚本。公开进度和操作记录随版本保存在当前浏览器。双方案会并行运行两个任务。单人模式格式检查失败时最多重试一次。团队模式按需启动子代理和生成图片，会额外使用本机
+            Codex 额度。
           </p>
         )}
         {s.mode === 'cloud' && (

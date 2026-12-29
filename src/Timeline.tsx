@@ -10,6 +10,7 @@ import {
   CodeXml,
   File,
   FilePenLine,
+  Image,
   LoaderCircle,
   MonitorCheck,
   Play,
@@ -21,6 +22,7 @@ import {
 import type { Run, Step } from './model'
 import { members, type Actor } from './team'
 import { MemberFace } from './TeamFaces'
+import { Artwork } from './Dialogs'
 import './timeline.css'
 
 type Props = {
@@ -47,6 +49,7 @@ const icons = {
   session: SquareTerminal,
   command: SquareTerminal,
   tool: Blocks,
+  image: Image,
   read: File,
   write: FilePenLine,
   generate: CodeXml,
@@ -87,7 +90,7 @@ function groupSteps(steps: Step[], by: 'actor' | 'kind') {
     if (
       last &&
       last[0][by] === step[by] &&
-      (by === 'actor' || (step.kind !== 'message' && step.kind !== 'plan'))
+      (by === 'actor' || (step.kind !== 'message' && step.kind !== 'plan' && step.kind !== 'image'))
     )
       last.push(step)
     else groups.push([step])
@@ -129,7 +132,11 @@ function StepGroup({ steps, openPlan }: { steps: Step[]; openPlan?: () => void }
     <li data-status={status} data-kind={first.kind} data-step-id={first.id}>
       <details className="timeline-action">
         <summary>
-          <Icon aria-hidden="true" />
+          {headline.image?.src ? (
+            <img className="timeline-image" alt="" src={headline.image.src} />
+          ) : (
+            <Icon aria-hidden="true" />
+          )}
           <span className="timeline-title">{headline.title}</span>
           {status !== 'done' && <span className="timeline-state">{states[status].label}</span>}
           <span className={steps.length > 1 ? 'timeline-more' : undefined}>
@@ -150,6 +157,7 @@ function StepGroup({ steps, openPlan }: { steps: Step[]; openPlan?: () => void }
             data-step-id={step === first ? undefined : step.id}
           >
             {(headline !== first || step !== first) && <b>{step.title}</b>}
+            {step.image?.src && <Artwork image={step.image} />}
             {step.detail && <div>{step.detail}</div>}
             {step.tasks?.map((task) => (
               <div key={task.actor}>
@@ -249,7 +257,13 @@ function atPosition(run: Run, position: number): Run {
       .filter((s) => s.at <= position)
       .map((s) =>
         s.ended !== undefined && s.ended > position
-          ? { ...s, status: 'running', ended: undefined, detail: undefined }
+          ? {
+              ...s,
+              status: 'running',
+              ended: undefined,
+              detail: undefined,
+              image: s.image && { id: s.image.id, name: s.image.name },
+            }
           : s,
       ),
   }

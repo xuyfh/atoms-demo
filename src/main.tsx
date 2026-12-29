@@ -44,6 +44,11 @@ async function loadWinter(projects: Project[] = [], recorded = false) {
   return winterExample(projects, recorded)
 }
 
+async function loadSnow(projects: Project[] = []) {
+  const { snowExample } = await import('./examples/snow')
+  return snowExample(projects)
+}
+
 type Modal = 'projects' | 'settings' | 'history' | 'export' | 'publish' | 'share' | null
 const lastKey = 'forma:open'
 const modeKey = 'forma:preferred-mode'
@@ -155,13 +160,15 @@ function App() {
     const params = new URLSearchParams(location.search)
     const example = params.get('example')
     const useExample =
-      example === 'christmas'
-        ? (all?: Project[]) => loadWinter(all, params.get('version') === '1')
-        : example === 'team'
-          ? teamExample
-          : example === 'codex'
-            ? coffeeExample
-            : null
+      example === 'christmas-ai'
+        ? loadSnow
+        : example === 'christmas'
+          ? (all?: Project[]) => loadWinter(all, params.get('version') === '1')
+          : example === 'team'
+            ? teamExample
+            : example === 'codex'
+              ? coffeeExample
+              : null
     const startHome = params.has('home')
     config().then((capabilities) => {
       setCapabilities(capabilities)
@@ -741,10 +748,13 @@ function App() {
             if (isPaused) setPaused((old) => old.filter((_, i) => index !== i))
             else replaceQueue(waiting.current.filter((_, i) => index !== i))
           }}
-          winterExample={() => {
-            void loadWinter(projects)
+          winterExample={(generated) => {
+            const example = generated ? loadSnow(projects) : loadWinter(projects)
+            void example
               .then((p) => {
-                if (!controller.current) open(p)
+                if (controller.current) return
+                open(p)
+                if (generated) setPane('chat')
               })
               .catch(() => warn('示例载入失败，请刷新后再试。'))
           }}

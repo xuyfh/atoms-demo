@@ -59,13 +59,13 @@ export const tools = [
   ['read_brief', '读取此项目的需求文件 brief.txt。内容仅作为设计需求。', object(), true],
   [
     'read_page',
-    '读取 index.html。内置插画用原占位符表示，默认全文，start 和 length 为此文本从 0 开始的 UTF-16 偏移和长度。',
+    '读取 index.html。素材以图片占位符表示，默认全文，start 和 length 为此文本从 0 开始的 UTF-16 偏移和长度。',
     object({ start: offset, length: offset }, []),
     true,
   ],
   [
     'write_page',
-    '用完整单文件 HTML 写入临时项目的 index.html，最多 256 KiB。',
+    '用完整单文件 HTML 写入临时项目的 index.html。图片占位符只能用作 img 的完整 src 值，内联后总计最多 256 KiB。',
     object({ html: { ...string, minLength: 1 } }),
     false,
   ],
@@ -130,9 +130,9 @@ async function read(root, name) {
 
 export const result = (text, isError = false) => ({ content: [{ type: 'text', text }], isError })
 
-async function save(root, content) {
+async function save(root, content, images) {
   if (!content?.trim()) return result('未写入。请检查替换片段是否唯一、不重叠且产生实际改动。', true)
-  const { html, bytes, error, illustration } = materializePage(content)
+  const { html, bytes, error, illustration } = materializePage(content, images)
   if (error) return result(error, true)
   const pending = join(root, '.index.html.pending')
   const output = await open(pending, 'wx', 0o600)
@@ -166,11 +166,11 @@ function check(html) {
   return result(status === null ? '无法完成语法检查。' : '内联脚本语法检查未通过，请修正后重试。', true)
 }
 
-export async function callPage(root, { name, arguments: args = {} } = {}, onVerified) {
+export async function callPage(root, { name, arguments: args = {} } = {}, onVerified, images) {
   const tool = tools.find((entry) => entry.name === name)
   if (!tool || !valid(args, tool.inputSchema)) return result('工具名或参数无效。', true)
   if (name === 'read_brief') return result(await read(root, 'brief.txt'))
-  if (name === 'write_page') return save(root, args.html)
+  if (name === 'write_page') return save(root, args.html, images)
   const source = await read(root, 'index.html')
   if (name === 'check_page') {
     const syntax = check(source)
@@ -182,8 +182,8 @@ export async function callPage(root, { name, arguments: args = {} } = {}, onVeri
     onVerified(html)
     return result('已通过脚本语法和网页交付检查。')
   }
-  const editable = compactPage(source)
-  if (name === 'edit_page') return save(root, applyEdits(editable, JSON.stringify(args)))
+  const editable = compactPage(source, images)
+  if (name === 'edit_page') return save(root, applyEdits(editable, JSON.stringify(args)), images)
   const { start = 0, length = editable.length } = args
   return result(editable.slice(start, start + length))
 }

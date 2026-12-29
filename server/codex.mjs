@@ -1,36 +1,15 @@
-import { execFile, spawn } from 'node:child_process'
+import { execFile } from 'node:child_process'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { randomUUID } from 'node:crypto'
 import { createTeam, teamPrompt } from './team.mjs'
-import { openChannel } from './team-channel.mjs'
+import { openChannel, toolTimeoutSec } from './team-channel.mjs'
 import { actions } from './page-actions.mjs'
 import { illustration, illustrationGuide, illustrationTitle } from './page-art.mjs'
-
-// Only the explicit, loopback-only desktop launcher supplies this adapter.
-const flags =
-  '--ask-for-approval never exec --json --ephemeral --sandbox read-only --ignore-user-config --skip-git-repo-check --no-read-memories --web-search disabled --disable shell_tool --disable unified_exec --disable apps --disable plugins --disable image_generation --disable browser_use --disable computer_use --effort low --color never'.split(
-    ' ',
-  )
-
-function environment() {
-  const allowed = [
-    'HOME',
-    'PATH',
-    'TMPDIR',
-    'TEMP',
-    'TMP',
-    'LANG',
-    'USERPROFILE',
-    'SystemRoot',
-    'APPDATA',
-    'LOCALAPPDATA',
-    'CODEX_HOME',
-  ]
-  return Object.fromEntries(allowed.filter((k) => process.env[k]).map((k) => [k, process.env[k]]))
-}
+import { environment, runCodex } from './codex-process.mjs'
+import { generateImage } from './codex-image.mjs'
 
 export function loggedIn() {
   return new Promise((resolve) => {
@@ -129,52 +108,13 @@ async function execute(cwd, prompt, signal, emit, team, channel) {
     JSON.stringify(process.execPath) +
     ',args=' +
     JSON.stringify(channel ? [script, cwd, channel.path] : [script, cwd]) +
+    (team ? ',tool_timeout_sec=' + toolTimeoutSec : '') +
     ',required=true,default_tools_approval_mode="approve"}'
   const events = team ?? codexEvents(emit)
   const mode = team
     ? ['--subagents', '-c', 'agents.max_depth=1', '-c', 'agents.max_threads=4']
     : ['--no-subagents']
-  const child = spawn('codex', [...flags, ...mode, '-c', config, '-'], {
-    cwd,
-    env: environment(),
-    windowsHide: true,
-    stdio: ['pipe', 'pipe', 'ignore'],
-  })
-  const closed = new Promise((resolve) => {
-    child.on('error', () => resolve(false))
-    child.once('close', (code) => resolve(code === 0))
-  })
-  let killTimer
-  function stop() {
-    if (killTimer) return
-    child.kill()
-    killTimer = setTimeout(() => child.kill('SIGKILL'), 2000)
-  }
-  signal.addEventListener('abort', stop, { once: true })
-  let ok = false
-  try {
-    signal.throwIfAborted()
-    child.stdin.on('error', () => {}).end(prompt)
-    let buffer = ''
-    for await (const chunk of child.stdout.setEncoding('utf8')) {
-      signal.throwIfAborted()
-      const lines = (buffer + chunk).split('\n')
-      buffer = lines.pop()
-      // An edit may contain both old and new 256 KiB pages, escaped as JSON.
-      if (buffer.length > 4 * 1024 * 1024) throw Error('Codex 事件超出限制')
-      for (const line of lines) if (line.trim()) events.accept(JSON.parse(line))
-    }
-    if (buffer.trim()) events.accept(JSON.parse(buffer))
-    ok = await closed
-  } finally {
-    if (!ok) stop()
-    await closed
-    clearTimeout(killTimer)
-    signal.removeEventListener('abort', stop)
-    ok = events.finish(signal.aborted) && ok
-  }
-  signal.throwIfAborted()
-  if (!ok) throw Error('Codex 没有提交网页')
+  await runCodex(cwd, prompt, signal, events, ['--disable', 'image_generation', ...mode, '-c', config])
 }
 
 export async function codex(
@@ -182,11 +122,12 @@ export async function codex(
   signal,
   previous,
   emit = () => {},
-  { team = false, recipient, draft } = {},
+  { team = false, recipient, draft, renderImage = generateImage } = {},
 ) {
   signal.throwIfAborted()
   const cwd = await mkdtemp(join(tmpdir(), 'forma-worker-'))
   let channel
+  const artwork = new AbortController()
   try {
     const [system, ...turns] = messages
     const repair = turns.length > (previous ? 2 : 1)
@@ -202,7 +143,13 @@ export async function codex(
     const target = join(cwd, 'index.html')
     await writeFile(join(cwd, 'brief.txt'), brief, { mode: 0o600 })
     if (current) await writeFile(target, current, { mode: 0o600 })
-    const coordinator = team ? createTeam(cwd, emit, recipient, system.content, !!current, draft) : undefined
+    const coordinator = team
+      ? createTeam(cwd, emit, recipient, system.content, !!current, draft, {
+          previous: current,
+          renderImage,
+          signal: AbortSignal.any([signal, artwork.signal]),
+        })
+      : undefined
     if (coordinator) channel = await openChannel(cwd, coordinator.call)
     await execute(
       cwd,
@@ -230,6 +177,7 @@ export async function codex(
     const html = await readFile(target, 'utf8')
     return html === previous ? '' : html
   } finally {
+    artwork.abort()
     try {
       await channel?.close()
     } finally {

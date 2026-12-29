@@ -1,4 +1,13 @@
-import { runStates, stepKinds, type Run, type Step, type TeamTask, type Variant, uid } from './model'
+import {
+  runStates,
+  stepKinds,
+  type GeneratedImage,
+  type Run,
+  type Step,
+  type TeamTask,
+  type Variant,
+  uid,
+} from './model'
 import { isActor } from './team'
 
 export type Report = (step: Step) => void
@@ -26,13 +35,41 @@ function parseTasks(input: unknown): TeamTask[] {
   return tasks
 }
 
+// Only generated WebP data can appear in the studio itself. Never load a URL
+// supplied by a worker or keep finished artwork on an unfinished event.
+function parseImage(raw: unknown, status: Step['status']): GeneratedImage | undefined {
+  if (status !== 'done' && raw === undefined) return
+  if (!raw || typeof raw !== 'object') throw Error(invalid)
+  const { id, name, src, width, height } = raw as Partial<GeneratedImage>
+  if (typeof id !== 'string' || !/^image-[1-9]\d*$/.test(id) || typeof name !== 'string' || !name.trim())
+    throw Error(invalid)
+  if (status !== 'done') {
+    if (src !== undefined || width !== undefined || height !== undefined) throw Error(invalid)
+    return { id, name }
+  }
+  if (
+    typeof src !== 'string' ||
+    src.length > 256 * 1024 ||
+    !/^data:image\/webp;base64,[A-Za-z0-9+/]+={0,2}$/.test(src) ||
+    !width ||
+    !Number.isSafeInteger(width) ||
+    width < 1 ||
+    !height ||
+    !Number.isSafeInteger(height) ||
+    height < 1
+  )
+    throw Error(invalid)
+  return { id, name, src, width, height }
+}
+
 // Treat transport frames as untrusted and persist only the display fields.
 function parseStep(raw: unknown): Step {
   if (!raw || typeof raw !== 'object') throw Error(invalid)
-  const { id, kind, title, detail, status, at, ended, actor, tasks, handoff, illustration } =
+  const { id, kind, title, detail, status, at, ended, actor, tasks, handoff, illustration, image } =
     raw as Partial<Step>
   if (
     (actor !== undefined && !isActor(actor)) ||
+    (kind === 'image' ? actor !== 'alex' : image !== undefined) ||
     (illustration !== undefined &&
       (illustration !== 'winter-sky.avif' || kind !== 'tool' || status !== 'done')) ||
     (handoff !== undefined && (typeof handoff !== 'boolean' || kind !== 'message' || !actor)) ||
@@ -60,6 +97,7 @@ function parseStep(raw: unknown): Step {
     at,
     ended,
     actor,
+    ...(kind === 'image' ? { image: parseImage(image, status) } : {}),
     ...(illustration ? { illustration } : {}),
     ...(handoff ? { handoff } : {}),
     ...(kind === 'plan' ? { tasks: parseTasks(tasks) } : {}),

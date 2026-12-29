@@ -6,6 +6,7 @@ import {
   House,
   Coffee,
   Gift,
+  Images,
   Folders,
   UsersRound,
   Check,
@@ -53,7 +54,7 @@ interface Props extends TeamControls {
   showPlan: (run: Run) => void
   queue: string[]
   paused: string[]
-  winterExample: () => void
+  winterExample: (generated: boolean) => void
   enqueue: (text: string) => void
   dequeue: (index: number, isPaused: boolean) => void
   project: Project
@@ -478,7 +479,11 @@ export function Chat({
               <UsersRound />
               团队协作实例
             </button>
-            <button onClick={winterExample}>
+            <button onClick={() => winterExample(true)}>
+              <Images />
+              团队生图实例
+            </button>
+            <button onClick={() => winterExample(false)}>
               <Gift />
               圣诞抽奖实例
             </button>

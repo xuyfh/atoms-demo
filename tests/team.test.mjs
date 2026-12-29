@@ -20,7 +20,7 @@ const design = '计数使用整数表示。'
 const delivered = '已实现计数并检查脚本。'
 const reviewed = '已复核按钮和数据更新逻辑。'
 
-async function fixture(t, { existing = false, recipient } = {}) {
+async function fixture(t, { existing = false, recipient, renderImage, signal } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'forma-worker-'))
   let channel
   t.after(async () => {
@@ -41,6 +41,7 @@ async function fixture(t, { existing = false, recipient } = {}) {
     contract,
     existing,
     (html) => drafts.push(html),
+    { renderImage, signal },
   )
   channel = await openChannel(root, team.call)
   const send = (params) => forward(channel.path, params)
@@ -431,4 +432,111 @@ test('cancellation and failed turns settle pending tasks once and ignore late ev
     assert.equal(steps.length, count)
     assert.doesNotMatch(JSON.stringify(steps), /PRIVATE/)
   }
+})
+
+const sampleImage = { src: 'data:image/webp;base64,QUJD', width: 720, height: 480 }
+const artDescription = { name: '海边日出', prompt: 'PRIVATE-scene' }
+async function imageTeam(t, renderImage, signal) {
+  const fixtureTeam = await fixture(t, { renderImage, signal })
+  const { call, spawn } = fixtureTeam
+  await call(mike, 'read_brief')
+  await call(mike, 'create_plan', { tasks: [alexTask] })
+  spawn([alex])
+  const claim = await call(alex, 'take_task', { role: 'alex' })
+  assert.match(claim, /generate_image/)
+  assert.doesNotMatch(claim, /WINTER_SKY|冬夜雪村/)
+  return fixtureTeam
+}
+
+test('authorized agent receives generated pixels; team reads short references and delivers the same complete asset', async (t) => {
+  const calls = []
+  const { call, deny, steps, drafts, team, send } = await imageTeam(t, async (prompt, budget, signal) => {
+    calls.push({ prompt, budget, signal })
+    return sampleImage
+  })
+  await deny(mike, 'generate_image', artDescription)
+  await deny(emma, 'generate_image', artDescription)
+  await deny(alex, 'generate_image', { ...artDescription, path: 'private' })
+  await deny(alex, 'generate_image', { ...artDescription, name: '/tmp/PRIVATE' })
+  assert.equal(calls.length, 0)
+  const response = await send({
+    _meta: { threadId: alex },
+    name: 'generate_image',
+    arguments: artDescription,
+  })
+  assert.equal(response.isError, false)
+  assert.match(response.content[0].text, /\{\{image-1\}\}/)
+  assert.deepEqual(response.content[1], { type: 'image', mimeType: 'image/webp', data: 'QUJD' })
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].prompt, artDescription.prompt)
+  assert.ok(calls[0].signal instanceof AbortSignal)
+  const events = steps.filter((s) => s.kind === 'image')
+  assert.deepEqual(
+    events.map((s) => s.status),
+    ['running', 'done'],
+  )
+  assert.equal(events[0].id, events[1].id)
+  assert.equal(events[0].image.src, undefined)
+  assert.equal(events[1].image.src, sampleImage.src)
+  assert.doesNotMatch(JSON.stringify(events), /PRIVATE/)
+  await call(alex, 'write_page', { html: page })
+  await call(alex, 'check_page')
+  await deny(alex, 'submit_work', { summary: delivered })
+  const tagged = page.replace('<body>', '<body><img src="{{image-1}}">')
+  await call(alex, 'write_page', { html: tagged })
+  await call(alex, 'check_page')
+  await call(alex, 'submit_work', { summary: delivered })
+  await deny(alex, 'generate_image', artDescription)
+  assert.deepEqual(drafts, [tagged.replace('{{image-1}}', sampleImage.src)])
+  assert.equal(await call(mike, 'read_page'), tagged)
+  await call(mike, 'submit_work', { summary: reviewed })
+  team.accept({ type: 'turn.completed' })
+  assert.ok(team.finish(false))
+})
+
+test('image failures are sanitized, never retried by the service and bounded per run', async (t) => {
+  let count = 0
+  const { deny, steps, call } = await imageTeam(t, async () => {
+    count++
+    if (count === 1) throw Error('PRIVATE diagnostic path')
+    return { ...sampleImage, src: 'https://invalid.example/PRIVATE' }
+  })
+  for (let i = 0; i < 3; i++) {
+    const response = await deny(alex, 'generate_image', artDescription)
+    assert.doesNotMatch(response, /PRIVATE/)
+  }
+  assert.equal(count, 2)
+  assert.deepEqual(
+    steps.filter((s) => s.kind === 'image').map((s) => s.status),
+    ['running', 'failed', 'running', 'failed'],
+  )
+  assert.doesNotMatch(JSON.stringify(steps), /PRIVATE/)
+  await deny(alex, 'write_page', { html: page.replace('<body>', '<body><img src="{{image-1}}">') })
+  await call(alex, 'write_page', { html: page })
+  await call(alex, 'check_page')
+  await call(alex, 'submit_work', { summary: delivered })
+})
+
+test('aborting a team interrupts its image worker and cannot publish late pixels', async (t) => {
+  const stop = new AbortController()
+  const called = Promise.withResolvers()
+  const { deny, steps } = await imageTeam(
+    t,
+    async (_prompt, _budget, signal) => {
+      called.resolve()
+      await new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }))
+      return sampleImage
+    },
+    stop.signal,
+  )
+  const pending = deny(alex, 'generate_image', artDescription)
+  await called.promise
+  stop.abort()
+  await pending
+  const art = steps.filter((s) => s.kind === 'image')
+  assert.deepEqual(
+    art.map((s) => s.status),
+    ['running', 'cancelled'],
+  )
+  assert.ok(art.every((s) => !s.image.src))
 })

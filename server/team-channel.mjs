@@ -5,9 +5,24 @@ import { once } from 'node:events'
 import { MAX_HTML } from './html.mjs'
 import { tools, object, string } from './page-actions.mjs'
 
+// The image deadline also bounds how long other requests may wait for its result.
+export const imageDeadlineMs = 340_000
+const responseDeadlineMs = imageDeadlineMs + 30_000
+export const toolTimeoutSec = responseDeadlineMs / 1000 + 20
+
 const actor = { ...string, enum: ['emma', 'bob', 'alex'] }
 export const teamTools = [
   ...tools,
+  {
+    name: 'generate_image',
+    description:
+      '仅限 Alex。用 Codex 内置生图生成一张原创图片，返回可写进 img src 的占位符和预览图。每个方案最多调用两次，会消耗生图额度。请一次写清用途、构图、比例、风格和留白，不含敏感数据。无需轮询。',
+    inputSchema: object({
+      name: { ...string, minLength: 1, maxLength: 48 },
+      prompt: { ...string, minLength: 1, maxLength: 1800 },
+    }),
+    annotations: { readOnlyHint: false, openWorldHint: true },
+  },
   {
     name: 'create_plan',
     description:
@@ -55,7 +70,7 @@ export function forward(path, params) {
     const conn = createConnection(path)
     let response = ''
     conn.setEncoding('utf8')
-    conn.setTimeout(15000, () => conn.destroy(Error('协作服务超时')))
+    conn.setTimeout(responseDeadlineMs, () => conn.destroy(Error('协作服务超时')))
     conn.on('error', reject)
     conn.on('connect', () =>
       conn.write(
@@ -95,6 +110,9 @@ export async function openChannel(root, handle) {
       if (packet.length > 2 * MAX_HTML * 6 + 65536) return conn.destroy()
       if (!packet.includes('\n')) return
       conn.off('data', receive)
+      // A complete request may wait behind a generation. The image worker has
+      // its own deadline and is cancelled with the parent team.
+      conn.setTimeout(responseDeadlineMs)
       queue = queue
         .then(async () => {
           if (closing || conn.destroyed) return

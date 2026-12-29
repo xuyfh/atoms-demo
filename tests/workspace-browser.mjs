@@ -171,6 +171,61 @@ try {
     .getByRole('log')
     .getByText(/脚本检查通过/)
     .waitFor()
+  // A transparent 8 × 6 WebP from a blank browser canvas. Generation is mocked.
+  const src =
+    'data:image/webp;base64,UklGRk4AAABXRUJQVlA4WAoAAAAQAAAABwAABQAAQUxQSA8AAAABBxAREQAIwv+2iYj+hwAAVlA4IBgAAAAwAQCdASoIAAYAAUAmJaQAA3AA/v02aAA='
+  const image = { id: 'image-1', name: '雪地场景' }
+  const drawing = (extra) => step('art1', 'alex', 'image', '生成图片 · 雪地场景', { image, ...extra })
+  reply.write(drawing({ status: 'running' }))
+  await view('assets')
+  const gallery = workspace.getByRole('region', { name: '图片生成记录' })
+  const imageAction = timeline.locator('li[data-kind=image]').first()
+  await gallery.getByText('正在生成图片').waitFor()
+  await imageAction.waitFor()
+  assert.equal(await gallery.locator('img').count(), 0)
+  assert.equal(await imageAction.locator('img').count(), 0)
+  await button('代码').click()
+  reply.write(drawing({ image: { ...image, src, width: 8, height: 6 } }))
+  await imageAction.locator('summary img').waitFor()
+  assert.equal(await workspace.getAttribute('data-view'), 'code')
+  await follow.click()
+  await view('assets')
+  const completed = gallery.getByRole('img', { name: image.name })
+  assert.equal(
+    await completed.evaluate(async (el) => {
+      await el.decode()
+      return el.naturalWidth
+    }),
+    8,
+  )
+  await page.setViewportSize({ width: 375, height: 722 })
+  await button('作品').click()
+  assert.ok(await gallery.evaluate((el) => el.scrollWidth <= el.clientWidth))
+  await completed.click()
+  const lightbox = page.getByRole('dialog', { name: image.name })
+  await lightbox.waitFor()
+  const save = lightbox.getByRole('link', { name: '下载图片' })
+  assert.equal(await save.getAttribute('href'), src)
+  const [download] = await Promise.all([page.waitForEvent('download'), save.click()])
+  assert.equal(await download.failure(), null)
+  assert.equal(download.suggestedFilename(), 'image-1.webp')
+  await page.keyboard.press('Escape')
+  await lightbox.waitFor({ state: 'hidden' })
+  assert.equal(await follow.getAttribute('aria-checked'), 'false')
+  await follow.click()
+  reply.write(
+    step('art2', 'alex', 'image', '生成图片 · 礼盒', {
+      status: 'failed',
+      detail: '生图请求失败',
+      image: { id: 'image-2', name: '礼盒' },
+    }),
+  )
+  await gallery.getByText('生图请求失败').waitFor()
+  assert.equal(await gallery.locator('img').count(), 1)
+  await page.setViewportSize({ width: 1440, height: 860 })
+  assert.equal(await timeline.locator('li[data-kind=image]').count(), 2)
+  reply.write(step('final-check', 'alex', 'command', '在终端中运行命令'))
+  await view('terminal')
   reply.write(handoff() + frame({ type: 'draft', html: html('仅供调试的草稿') }))
   await view('preview')
   await preview.getByRole('heading', { name: '仅供调试的草稿' }).waitFor()
@@ -190,6 +245,11 @@ try {
   assert.equal(await artifacts.count(), 1)
   await page.reload()
   await preview.getByRole('heading', { name: '圣诞礼盒' }).waitFor()
+  await imageAction.locator('summary').click()
+  await imageAction.getByRole('button', { name: '查看大图 · 雪地场景' }).click()
+  await lightbox.waitFor()
+  await lightbox.getByRole('button', { name: '关闭' }).click()
+  console.log('PASS · 生成素材、暂停跟随、预览与下载、失败状态、刷新后历史记录')
   assert.equal(await artifacts.count(), 1)
   assert.equal(await ready.count(), 0)
   console.log('PASS · 骨架、单人派工、暂停跟随、设计与终端、临时预览隔离、交付后发布提示和刷新')
@@ -236,6 +296,16 @@ try {
     assert.equal(await ready.count(), 0)
   }
   console.log('PASS · 停止与失败时均不自动执行下一条')
+
+  const invalid = await start()
+  invalid.end(
+    plan() +
+      begin() +
+      drawing({ image: { ...image, src: 'https://invalid.invalid/asset.webp', width: 8, height: 6 } }),
+  )
+  await timeline.locator('.team-status[data-status=failed]').waitFor()
+  assert.equal(await timeline.locator('li[data-kind=image]').count(), 0)
+  console.log('PASS · 外部图片链接不会进入工作区或时间线')
 
   // Exercise bundled examples even when neither a CLI nor a remote model is available.
   capabilities = { models: [] }
@@ -298,6 +368,55 @@ try {
   await preview.locator('#go').waitFor()
   assert.deepEqual(errors, [])
   console.log('PASS · 真实录制回放时自动跟随计划器，结束后恢复原版预览，无外部请求')
+
+  await page.goto(new URL('?example=christmas-ai', url).href)
+  const artwork = preview.locator('main img').first()
+  await artwork.waitFor()
+  const scene = await artwork.getAttribute('src')
+  assert.match(scene, /^data:image\/webp;base64,/)
+  assert.equal(await recording.locator('.timeline-image').getAttribute('src'), scene)
+  await recording.locator('.timeline-replay').click()
+  await view('preview')
+  // The real worker started at 105s and delivered the scene at 244s.
+  await page.clock.fastForward(28000)
+  await view('assets')
+  await workspace.locator('.artwork-pending').waitFor()
+  assert.equal(await recording.locator('.timeline-image').count(), 0)
+  await page.clock.fastForward(35500)
+  const picture = workspace.locator('.artwork-thumbnail img')
+  await picture.waitFor()
+  assert.equal(await picture.getAttribute('src'), scene)
+  assert.equal(
+    await picture.evaluate(async (img) => {
+      await img.decode()
+      return img.naturalWidth
+    }),
+    946,
+  )
+  await page.clock.fastForward(20500)
+  await view('preview')
+  await artwork.waitFor()
+  assert.equal(await artwork.getAttribute('src'), scene)
+  await button('结束回放').click()
+  await workspace.waitFor({ state: 'detached' })
+  await button('发布').click()
+  await button('立即上线').click()
+  assert.match(await page.getByRole('dialog').getByRole('textbox').inputValue(), /#sample=1\.snow-1$/)
+  await page.goto(new URL('view.html#sample=1.snow-1', url).href)
+  const shared = page.frameLocator('iframe')
+  await shared.locator('#play').waitFor()
+  assert.equal(await shared.locator('main img').getAttribute('src'), scene)
+  await shared.locator('#play').click()
+  await shared.locator('#play').evaluate((el) => el.click())
+  await page.clock.fastForward(1300)
+  await shared.locator('#reward').waitFor()
+  const prize = await shared.locator('#prize').innerText()
+  await page.reload()
+  assert.equal(await shared.locator('#prize').innerText(), prize)
+  await shared.locator('#history').click()
+  assert.equal(await shared.locator('#list li').count(), 1)
+  assert.deepEqual(errors, [])
+  console.log('PASS · 生图实录按时间展示，素材与交付和独立分享页一致，连续点击和刷新只记一次')
 } finally {
   mock.closeAllConnections()
   mock.close()

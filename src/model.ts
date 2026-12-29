@@ -11,6 +11,7 @@ export const stepKinds = [
   'write',
   'command',
   'tool',
+  'image',
   'generate',
   'check',
   'repair',
@@ -22,7 +23,15 @@ export interface TeamTask {
   title: string
   description: string
 }
+export interface GeneratedImage {
+  id: string
+  name: string
+  src?: string
+  width?: number
+  height?: number
+}
 export interface Step {
+  image?: GeneratedImage
   illustration?: 'winter-sky.avif'
   handoff?: boolean
   tasks?: TeamTask[]
@@ -85,7 +94,7 @@ export interface Revision {
 }
 export interface Project {
   lastAttempt?: Attempt
-  example?: 'coffee' | 'team' | 'christmas'
+  example?: 'coffee' | 'team' | 'christmas' | 'christmas-ai'
   id: string
   name: string
   updated: number

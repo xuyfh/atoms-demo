@@ -31,7 +31,7 @@ export function TeamMenu({ available, team, setTeam, teamExample }: TeamControls
       </button>
       <small id={id}>
         Mike 协调团队，输入 @ 指定协作重点。
-        {available ? '会额外使用本机 Codex 额度。' : '启用需连接并选用本机 Codex CLI。'}
+        {available ? '协作和按需生图会额外使用本机 Codex 额度。' : '启用需连接并选用本机 Codex CLI。'}
       </small>
       <button onClick={teamExample}>
         <PlayCircle />
@@ -246,7 +246,7 @@ export function TeamPicker({ controls, field, input, update, submit, busy, queue
                 <b>请先开启团队模式，再 @ 成员</b>
                 <small>
                   {available
-                    ? 'Mike 将协调团队，会额外使用本机 Codex 额度。'
+                    ? 'Mike 将协调团队，协作和按需生图会额外使用本机 Codex 额度。'
                     : '团队模式需要本机 Codex CLI。可以先看一次协作回放。'}
                 </small>
                 {available ? (

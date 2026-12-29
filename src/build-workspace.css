@@ -339,6 +339,92 @@
 .build-terminal [data-status='done'] svg {
   color: #83d9ad;
 }
+.generated-art {
+  flex: 1;
+  overflow: auto;
+  padding: clamp(14px, 3cqw, 30px);
+  background: #fafafa;
+}
+.generated-art h2,
+.generated-art figcaption,
+.artwork-time {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.generated-art h2 {
+  margin-bottom: 18px;
+  font-size: 17px;
+}
+.generated-art > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 305px), 1fr));
+  gap: 16px;
+}
+.generated-art figure {
+  margin: 0;
+  min-width: 0;
+}
+.generated-art h2 span,
+.generated-art figcaption {
+  font-weight: 400;
+  color: var(--muted);
+  font-size: 12px;
+}
+.generated-art figcaption {
+  flex-wrap: wrap;
+  padding: 10px 2px;
+  gap: 5px 12px;
+}
+.generated-art figcaption strong {
+  font-size: 14px;
+  font-weight: 500;
+  color: #202125;
+  overflow-wrap: anywhere;
+}
+.artwork-time {
+  margin-left: auto;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.artwork-time svg {
+  width: 14px;
+  height: 14px;
+}
+.generated-art .artwork-thumbnail,
+.artwork-pending {
+  width: 100%;
+  aspect-ratio: 3 / 2;
+  max-height: 62dvh;
+  border-radius: 14px;
+  background: #eeeef0;
+}
+.artwork-pending {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 8px;
+  text-align: center;
+  padding: 16px;
+  color: var(--muted);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.artwork-pending svg {
+  width: 24px;
+  height: 24px;
+}
+.artwork-pending small {
+  max-width: 38em;
+}
+.generated-art [data-status='running'] .artwork-pending {
+  color: #3752d1;
+  background: #eef0fb;
+}
+.generated-art [data-status='failed'] .artwork-pending {
+  background: #fff1eb;
+  color: #9b3a27;
+}
 @container (max-width:540px) {
   .build-skeleton {
     padding: 14px;
@@ -390,6 +476,9 @@
   }
 }
 @media (prefers-reduced-motion: no-preference) {
+  .generated-art [data-status='running'] .artwork-pending svg {
+    animation: spin 1.2s linear infinite;
+  }
   .build-skeleton {
     animation: build-breathe 2s ease-in-out infinite alternate;
   }

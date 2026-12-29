@@ -7,6 +7,8 @@ import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { callPage } from '../server/page-actions.mjs'
+import { collectImages, compactPage, materializePage } from '../server/page-art.mjs'
 
 const worker = fileURLToPath(new URL('../server/page-tools.mjs', import.meta.url))
 const brief = '创建一个计数器。\n默认显示 1。'
@@ -128,6 +130,92 @@ test('the CLI edits the short source while the saved document contains only the 
   const written = await request('tools/call', { name: 'write_page', arguments: { html: textOnly } })
   assert.equal(written.structuredContent, undefined)
   assert.equal(await readFile(path, 'utf8'), textOnly)
+})
+
+test('team image handles round-trip through edits, verification and the next isolated session', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'forma-worker-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const sky = 'data:image/webp;base64,QUJD'
+  const box = 'data:image/webp;base64,REVG'
+  const images = new Map([
+    ['image-1', sky],
+    ['image-2', box],
+  ])
+  const source = [
+    '<!doctype html><html><body>',
+    '<!-- <img src="data:image/webp;base64,R0hJ"> -->',
+    '<img alt="礼物" SRC = \'{{image-2}}\'>',
+    '<img src="{{image-1}}"><img src={{image-2}}>',
+    '<p>雪夜</p><script>localStorage.getItem("draw")</script>',
+    '</body></html>',
+  ].join('\r\n')
+  const full = source.replaceAll('{{image-2}}', box).replace('{{image-1}}', sky)
+  const path = join(dir, 'index.html')
+  let verified
+  const call = (name, args = {}) =>
+    callPage(
+      dir,
+      { name, arguments: args },
+      (html) => {
+        verified = html
+      },
+      images,
+    )
+  const written = await call('write_page', { html: source })
+  assert.equal(written.isError, false)
+  assert.doesNotMatch(JSON.stringify(written), /base64|illustration/)
+  assert.equal(await readFile(path, 'utf8'), full)
+  assert.equal((await call('read_page')).content[0].text, source)
+  assert.equal(
+    (await call('read_page', { start: source.indexOf('雪夜'), length: 2 })).content[0].text,
+    '雪夜',
+  )
+  assert.equal((await call('edit_page', { edits: [{ find: '雪夜', replace: '雪村' }] })).isError, false)
+  assert.equal((await call('check_page')).isError, false)
+  assert.equal(verified, full.replace('雪夜', '雪村'))
+  const reused = collectImages(verified)
+  assert.deepEqual(
+    [...reused],
+    [
+      ['image-1', box],
+      ['image-2', sky],
+    ],
+  )
+  const compact = compactPage(verified, reused)
+  assert.equal(compact.match(/\{\{image-1\}\}/g).length, 2)
+  assert.deepEqual(materializePage(compact, reused), { html: verified, bytes: Buffer.byteLength(verified) })
+  assert.ok(materializePage(compact, collectImages()).error)
+})
+
+test('unresolved, misplaced and oversized image references cannot overwrite the previous version', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'forma-worker-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const images = new Map([['image-1', 'data:image/webp;base64,' + 'A'.repeat(100000)]])
+  const source = '<img src="{{image-1}}">'
+  const save = (html) => callPage(dir, { name: 'write_page', arguments: { html } }, undefined, images)
+  const two = source.repeat(2)
+  const bytes = materializePage(two, images).bytes
+  const exact = two + 'x'.repeat(256 * 1024 - bytes)
+  assert.equal((await save(exact)).isError, false)
+  const path = join(dir, 'index.html')
+  const original = await readFile(path)
+  assert.equal(original.length, 256 * 1024)
+  for (const invalid of [
+    '<img src="{{image-2}}">',
+    '<img src="{{image-1}}?size=small">',
+    '<img alt="{{image-1}}">',
+    '<!--' + source + '-->',
+    "<script>let img='" + source + "'</script>",
+    '<style>body{background:url({{image-1}})}</style>',
+    source + '<img src="{{IMAGE-1}}">',
+    source.repeat(3000),
+    exact.slice(0, -1) + '雪',
+  ]) {
+    const response = await save(invalid)
+    assert.equal(response.isError, true)
+    assert.doesNotMatch(JSON.stringify(response), /base64/)
+  }
+  assert.deepEqual(await readFile(path), original)
 })
 
 test('repeated or oversized embedded images fail before rewriting the last good page', async (t) => {
