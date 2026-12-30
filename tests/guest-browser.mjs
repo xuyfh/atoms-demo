@@ -127,6 +127,7 @@ try {
   const latest = page.locator('.timeline').last()
   const help = page.locator('.guest-help')
   const remote = button('选择模型').filter({ hasText: 'Codex · 远程演示' })
+  const remoteTeam = button('选择模型').filter({ hasText: 'Codex · 远程团队' })
   const waitFor = (name) => page.waitForResponse(origin + '/api/desk/' + name)
   async function generate(prompt, previous, html, remaining) {
     await input.fill(prompt)
@@ -159,7 +160,7 @@ try {
 
   const stranger = await openBrowser()
   await stranger.goto(origin + '/?home')
-  await stranger.locator('.guest-help').filter({ hasText: '专属邀请' }).waitFor()
+  await stranger.locator('.guest-help').filter({ hasText: '公开演示已暂停' }).waitFor()
   await stranger.getByLabel('应用需求').fill('做一个计数器')
   await stranger.getByRole('button', { name: '发送需求' }).click()
   await stranger.getByRole('alert').waitFor()
@@ -176,7 +177,7 @@ try {
   assert.equal((await host('poll')).job, null)
   await input.fill('做一个计数器')
   await button('重新连接').click()
-  await remote.waitFor()
+  await remoteTeam.waitFor()
   assert.equal(await input.inputValue(), '做一个计数器')
   assert.match(await help.innerText(), /主理人的 Mac 与 Codex/)
   assert.match(await help.innerText(), /6 次/)
@@ -223,7 +224,7 @@ try {
 
   const secondInvite = await host('invite')
   await page.goto(origin + '/?home#desk=' + secondInvite.token)
-  await remote.waitFor()
+  await remoteTeam.waitFor()
   await button('切回单人模式').click()
   await input.fill('做一个项目看板')
   await button('双方案').click()
@@ -272,7 +273,7 @@ try {
       source.slice(start)
     )
   }
-  async function teamJob(text, previous) {
+  async function teamJob(text, previous, recipient) {
     await input.fill(text)
     const prompt = deskBrief(text, !!previous)
     await help.filter({ hasText: prompt }).waitFor()
@@ -283,7 +284,8 @@ try {
       prompt,
       team: true,
       variant: 'A',
-      ...(previous ? { previousDigest: hash(previous) } : { recipient: 'emma' }),
+      ...(previous ? { previousDigest: hash(previous) } : {}),
+      ...(recipient ? { recipient } : {}),
     }
     assert.deepEqual(submit.request().postDataJSON(), expected)
     const { job } = await host('poll')
@@ -308,7 +310,7 @@ try {
   }
   const a = teamPage(1),
     b = teamPage(2)
-  const firstId = await teamJob('做一个计数器，敏感原文不得上传')
+  const firstId = await teamJob('做一个计数器，敏感原文不得上传', undefined, 'emma')
   const events = createDeskEvents()
   const at = Date.now()
   const step = (id, actor, kind, title, extra = {}) => ({
@@ -378,6 +380,72 @@ try {
   assert.equal(received.filter((r) => r.path.endsWith('/submit') && r.body.team).length, 2)
   assert.deepEqual(errors, [])
   console.log('PASS · 原始字节摘要迭代、仅扣两次、数据继承和团队版本回滚')
+
+  // No invite or prior cookie. A slow status check must not briefly offer
+  // the local engine as the default or spend any generation credit.
+  await page.context().clearCookies()
+  env.FORMA_CODEX_START = String(Date.now())
+  const beforePublic = received.length
+  const stats = (await host('poll')).stats
+  const status = Promise.withResolvers()
+  await page.route(
+    '**/api/desk/status',
+    async (route) => {
+      await status.promise
+      await route.continue()
+    },
+    { times: 1 },
+  )
+  await Promise.all([page.waitForRequest(origin + '/api/desk/status'), page.goto(origin + '/?home')])
+  assert.equal(await button('发送需求').count(), 0)
+  status.resolve()
+  await remoteTeam.waitFor()
+  await page.locator('.model-row').filter({ hasText: '免登录' }).waitFor()
+  await help.filter({ hasText: '剩余 6 次' }).waitFor()
+  assert.equal((await host('poll')).stats.remaining, stats.remaining)
+  await button('模型设置').click()
+  const settings = page.getByRole('dialog', { name: '模型设置' })
+  assert.match(await settings.innerText(), /公开试用截至/)
+  assert.doesNotMatch(await settings.innerText(), /专属邀请/)
+  assert.equal(await settings.locator('input[type=password]').count(), 0)
+  await settings.getByRole('button', { name: '关闭' }).click()
+  const initial = await teamJob('计数器，手绘插画')
+  await deliver(initial, a, [events.snapshot().steps.find((s) => s.kind === 'image')])
+  await help.filter({ hasText: '剩余 5 次' }).waitFor()
+  assert.equal(await latest.locator('img[alt="计数器背景"]').first().getAttribute('src'), png)
+  await page.reload()
+  await remoteTeam.waitFor()
+  await help.filter({ hasText: '剩余 5 次' }).waitFor()
+  const revision = await teamJob('按钮改为加二', a)
+  await deliver(revision, b, [step('revision', 'alex', 'write', '修改计数器')])
+  await help.filter({ hasText: '剩余 4 次' }).waitFor()
+  await frame.getByRole('button', { name: '加2' }).waitFor()
+  assert.equal(
+    received.slice(beforePublic).some((r) => r.path.endsWith('/redeem')),
+    false,
+  )
+  assert.equal((await host('poll')).stats.remaining, stats.remaining - 2)
+  console.log('PASS · 公开访客免邀请、首屏默认远程团队、生图、刷新后保留余额及迭代')
+
+  // Other visitors exhaust the shared daily budget while this tab is open.
+  const spend = sqlite.prepare('INSERT INTO guest_generations VALUES(?, ?, NULL, ?, 0)')
+  for (let i = 0; i < stats.remaining - 2; i++) spend.run(crypto.randomUUID(), 'other', Date.now())
+  await input.fill('增加减一按钮')
+  const [denied] = await Promise.all([waitFor('submit'), button('发送需求').click()])
+  assert.equal(denied.status(), 429)
+  await help.filter({ hasText: '剩余 0 次' }).waitFor()
+  await page.getByRole('alert').filter({ hasText: '额度已用完' }).waitFor()
+  assert.equal(await input.inputValue(), '增加减一按钮')
+  assert.ok(await button('发送需求').isDisabled())
+  await page.reload()
+  await help.filter({ hasText: '今日额度已用完' }).waitFor()
+  await button('切换到本地引擎').click()
+  await button('选择模型').filter({ hasText: '本地引擎' }).waitFor()
+  env.FORMA_CODEX_START = String(Date.now() - 8 * 86400000)
+  await page.goto(origin + '/?home')
+  await help.filter({ hasText: '公开试用已结束' }).waitFor()
+  assert.deepEqual(errors, [])
+  console.log('PASS · 全站额度耗尽、保留草稿和作品、切换本地、试用到期')
 } finally {
   await browser.close()
   server.closeAllConnections()

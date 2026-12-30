@@ -252,7 +252,11 @@ export function Settings({
             id: 'cloud' as const,
             label: guest ? models[0] : '服务端模型',
             icon: <Server />,
-            sub: guest ? '专属邀请 · 已授权此浏览器' : models.join(' / '),
+            sub: guest
+              ? guest.public
+                ? '公开体验 · 免登录，无需密钥'
+                : '专属邀请 · 已授权此浏览器'
+              : models.join(' / '),
           },
         ]
       : []),
@@ -297,12 +301,13 @@ export function Settings({
         {s.mode === 'cloud' && guest && (
           <>
             <p className="muted">
-              仅供受邀者本人演示，请勿转发专属链接。主理人的 Codex 账号留在其 Mac
-              上。协作空间需要单独登录和项目邀请。
+              {guest.public ? '打开工作台即可体验，无需安装 Codex。' : '请勿转发专属邀请链接。'}
+              主理人的 Codex 账号留在其 Mac 上。协作空间需要单独登录和项目邀请。
             </p>
             <p className="muted">
-              主理人的 Mac 与 Codex
-              会收到已匹配的任务类型、参数和本次演示的上一版网页。请勿输入敏感信息。可以生成圣诞抽奖、计数器、看板，再修改颜色、数量或玩法。手动编辑后的网页无法继续远程迭代。
+              主理人的 Mac 与 Codex 会收到已匹配的任务类型和参数。请勿输入敏感信息。
+              可生成圣诞抽奖、计数器、看板，再修改颜色、数量或玩法。
+              单人模式迭代会提交上一版网页。手动编辑后的网页无法继续远程迭代。
             </p>
             {guest.team && (
               <p className="muted">
@@ -315,11 +320,11 @@ export function Settings({
                 ? guest.trialRetry
                   ? '验收专用邀请，2 次团队任务和 1 次补测。'
                   : '验收专用邀请，共 2 次团队任务。'
-                : '每位访客每天最多 6 次，UTC 00:00 刷新。单人双方案使用 2 次。'}
+                : '每位访客每天最多 6 次，全站 24 次，UTC 00:00 刷新。单人双方案使用 2 次。'}
               已受理的请求即使停止或失败也会计次。
               {guest.expiresAt && (
                 <>
-                  授权截至{' '}
+                  {guest.public ? '公开试用截至 ' : '授权截至 '}
                   {new Date(guest.expiresAt).toLocaleString('zh-CN', {
                     dateStyle: 'medium',
                     timeStyle: 'short',

@@ -30,6 +30,7 @@ import {
 import { finish, newRun, updateStep } from './runs'
 import { cloneLayers } from './layers'
 import { deskRequest, deskTeamModel } from './desk-client'
+import { hostedStudio } from './public-entry.mjs'
 import { config, defaults, generate, offline, seed, type Service, type Capabilities } from './engine'
 import { loadProjects, saveProject, removeProject, inheritState } from './store'
 import { BuildWorkspace } from './BuildWorkspace'
@@ -49,9 +50,9 @@ import './studio.css'
 import { sceneFor, type Progress } from './scenes'
 
 const CloudStudio = lazy(() => import('./CloudStudio'))
-const hostedStudio = 'https://forma-studio-team-0o2rsu.chummy-cedar-3514.chatgpt.site/'
 const pages = location.hostname === 'xuyfh.github.io'
 const onlineCodex = pages ? hostedStudio + '?home' : undefined
+const studioPath = location.pathname + (pages ? '?local=1' : '')
 const games = {
   async christmas(projects: Project[], recorded = false) {
     const { winterExample } = await import('./examples/winter')
@@ -167,7 +168,6 @@ function App() {
   const [pane, setPane] = useState<'chat' | 'work'>('work')
   const [{ models, codex, team: available, guest, guestUnavailable }, setCapabilities] = useState(offline)
   const [reconnecting, setReconnecting] = useState(false)
-  const [remaining, setRemaining] = useState<number>()
   const [teamMode, setTeamMode] = useState(false)
   const [recipient, setRecipient] = useState<Actor>()
   function setTeam(on: boolean) {
@@ -281,7 +281,7 @@ function App() {
               ? await useExample(all)
               : draftProject(all)
           if (!p) return
-          history.replaceState(null, '', location.pathname)
+          history.replaceState(null, '', studioPath)
           setPane(example === 'christmas' && p.active === 1 ? 'work' : 'chat')
           setProjects([p, ...all.filter((item) => item.id !== p.id)])
           persist(p)
@@ -324,7 +324,7 @@ function App() {
         <CloudStudio
           source={file ? { html: file.html, name: project.name } : undefined}
           exit={() => {
-            history.replaceState(null, '', location.pathname)
+            history.replaceState(null, '', studioPath)
             setCloud(false)
           }}
           importFile={(name, html) => {
@@ -345,7 +345,7 @@ function App() {
                 },
               ],
             })
-            history.replaceState(null, '', location.pathname)
+            history.replaceState(null, '', studioPath)
             setCloud(false)
           }}
         />
@@ -631,14 +631,16 @@ function App() {
     const ctrl = new AbortController()
     controller.current = ctrl
     issue('')
-    if (request) {
-      setRemaining(undefined)
-      if (coordinated) setPane('chat')
-    }
+    if (request && coordinated) setPane('chat')
     // Parallel A/B responses can arrive out of order. Use the lower balance
     // returned by the server for this submission, including failed attempts.
+    let balance: number | undefined
     function onRemaining(value: number) {
-      setRemaining((prior) => Math.min(prior ?? value, value))
+      balance = Math.min(balance ?? value, value)
+      const remaining = balance
+      setCapabilities((prior) =>
+        prior.guest ? { ...prior, guest: { ...prior.guest, remaining } } : prior,
+      )
     }
     const provider = request
       ? { ...service, guest: { request, onRemaining } }
@@ -740,7 +742,7 @@ function App() {
       update(completed)
       setRecipient(undefined)
       setView(files.length === 2 ? 'compare' : 'preview')
-      if (coordinated && !fail && waiting.current.length) continuation = completed
+      if (coordinated && !fail && balance !== 0 && waiting.current.length) continuation = completed
       else {
         if (coordinated && !fail && !files.some((f) => f.issues?.length)) notifyTeamCompletion()
         setPane('work')
@@ -802,7 +804,12 @@ function App() {
     setTimeout(() => URL.revokeObjectURL(url), 3000)
     close()
   }
-  const model = { local: '本地引擎', codex: 'Codex CLI', cloud: models[0], direct: service.a }[service.mode]
+  const model = {
+    local: '本地引擎',
+    codex: 'Codex CLI',
+    cloud: remoteGuest && team ? deskTeamModel : models[0],
+    direct: service.a,
+  }[service.mode]
   const home = !file && !attempt && !project.lastAttempt
   const saves = { yes: '已保存至本机', no: '未能保存', busy: '保存中' }
   const historyList = () => setModal('history')
@@ -898,7 +905,7 @@ function App() {
               href={onlineCodex}
               rel="noopener noreferrer"
               target="_blank"
-              title="前往协作空间或查看受邀演示状态，当前项目留在此处"
+              title="前往 Codex 公开演示和协作空间，当前项目留在此处"
             >
               <Sparkles />
               云端工作台
@@ -1044,7 +1051,6 @@ function App() {
           {...{ reconnect, reconnecting }}
           guestUnavailable={service.mode === 'local' ? guestUnavailable : undefined}
           onlineCodex={onlineCodex}
-          remaining={remaining}
           useLocal={() => applyService(defaults)}
           clear={() => issue('')}
           open={(i) => {

@@ -81,7 +81,7 @@ const button = (root, name) => root.getByRole('button', { name, exact: true })
 
 try {
   const author = await isolatedPage()
-  await author.goto(studio)
+  await author.goto(studio + '?local=1')
   // The incompressible inline asset would exceed the browser's URL length limit.
   const asset = randomBytes(1600000).toString('base64')
   const title = '大作品测试 · 独立访客'

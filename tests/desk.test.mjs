@@ -60,6 +60,12 @@ function setup(t) {
           response.headers.get('set-cookie'),
           /^__Host-forma-desk=[a-f0-9-]{36}; Path=\/; HttpOnly; Secure; SameSite=Strict; Max-Age=\d+$/,
         )
+      if (name === 'status' && response.headers.has('set-cookie')) {
+        assert.match(
+          response.headers.get('set-cookie'),
+          /^__Host-forma-desk=[a-f0-9-]{36}\.[a-f0-9]{64}; Path=\/; HttpOnly; Secure; SameSite=Strict; Max-Age=\d+$/,
+        )
+      }
       return {
         ...payload,
         status: response.status,
@@ -267,6 +273,123 @@ test('daily global budget spans all invitations, including cancelled jobs', asyn
 
 const team = { ...data, team: true, recipient: 'alex' }
 const sha = (value) => createHash('sha256').update(value).digest('hex')
+
+test('public access is opt-in, signed and limited to a fixed seven days, including direct submissions', async (t) => {
+  const { admin, client, visitor, env, sqlite, advance } = setup(t)
+  await admin('poll')
+  for (const start of [undefined, '', 'bad', '0', String(Date.now() + 1)]) {
+    env.FORMA_CODEX_START = start
+    assert.equal((await visitor('status')).reason, 'paused')
+  }
+  env.FORMA_CODEX_START = String(Date.now())
+  const end = Date.now() + 7 * 86400000
+  await visitor('status', {}, 403, { origin: 'null' })
+  await visitor('status', {}, 403, { 'sec-fetch-site': 'cross-site' })
+  const first = await visitor('status', { trial: true, perVisitor: 1000 })
+  assert.equal(first.public, true)
+  assert.equal(first.trial, undefined)
+  assert.deepEqual(
+    [first.active, first.online, first.team, first.expiresAt, first.remaining],
+    [true, true, true, end, 6],
+  )
+  const browser = client({ cookie: first.cookie })
+  assert.equal((await browser('status')).cookie, undefined)
+  for (const op of ['poll', 'put', 'invite', 'revoke', 'pause', 'progress', 'finish'])
+    await browser(op, {}, 403)
+  await visitor('submit', team, 403)
+  await client({ cookie: first.cookie.replace(/\..+$/, '.' + '1'.repeat(64)) })('submit', team, 403)
+  await browser('submit', { ...team, trial: true }, 400)
+  await browser('submit', { ...team, prompt: 'do something else' }, 400)
+  await admin('pause')
+  assert.equal((await browser('status')).online, false)
+  await browser('submit', team, 503)
+  advance(7 * 86400000 - 1)
+  await admin('poll')
+  assert.equal((await visitor('status')).expiresAt, end)
+  advance(1)
+  assert.equal((await browser('status')).reason, 'expired')
+  assert.equal((await visitor('status')).active, false)
+  await browser('submit', team, 403)
+  assert.equal(sqlite.prepare('SELECT count(*) n FROM desk_sessions').get().n, 0)
+  assert.equal(sqlite.prepare('SELECT count(*) n FROM guest_generations').get().n, 0)
+})
+
+test('anonymous team builds deliver art and allow only the same browser to iterate the verified page', async (t) => {
+  const { admin, visitor, client, env, sqlite, advance } = setup(t)
+  env.FORMA_CODEX_START = String(Date.now())
+  await admin('poll')
+  const { cookie } = await visitor('status')
+  const a = client({ cookie })
+  const b = client({ cookie: (await visitor('status')).cookie })
+  const request = { ...team, prompt: deskBrief('圣诞抽奖，三个礼盒', false) }
+  const { id, remaining } = await a('submit', request)
+  assert.equal(remaining, 5)
+  assert.deepEqual((await admin('poll')).job, { ...request, id })
+  const steps = [{ actor: 'alex', kind: 'image', title: '生成图片', status: 'done' }]
+  const digest = sha(html)
+  await admin('progress', { id, phase: 'writing', steps })
+  assert.deepEqual((await a('read', { id })).steps, steps)
+  await admin('put', { id, index: 0, part: split(html)[0] })
+  await admin('finish', { id, digest, parts: 1, steps })
+  assert.equal((await a('read', { id })).digest, digest)
+  assert.equal((await a('part', { id, index: 0 })).part, split(html)[0])
+  await b('read', { id }, 403)
+  await b('part', { id, index: 0 }, 403)
+  await a('ack', { id })
+  const edit = { ...team, previousDigest: digest, prompt: update.prompt }
+  await b('submit', edit, 409)
+  await a('submit', { ...edit, previousDigest: sha(html + ' ') }, 409)
+  advance(11000)
+  const reloaded = client({ cookie })
+  const next = await reloaded('submit', edit)
+  assert.equal(next.remaining, 4)
+  assert.deepEqual((await admin('poll')).job, { ...edit, id: next.id })
+  assert.equal(sqlite.prepare('SELECT count(*) n FROM desk_sessions').get().n, 1)
+  await admin('revoke')
+  await reloaded('read', { id: next.id }, 403)
+  await admin('poll')
+  await reloaded('submit', edit, 409)
+  assert.equal((await reloaded('status')).remaining, 4)
+})
+
+test('public and invited traffic share network, concurrency, daily and global limits, including after refresh', async (t) => {
+  const { admin, client, visitor, env, advance, sqlite } = setup(t)
+  env.FORMA_CODEX_START = String(Date.now())
+  const ip = { 'cf-connecting-ip': '192.0.2.1' }
+  const invited = await visitor('redeem', await admin('invite'))
+  const guest = async (identity) => client({ ...identity, cookie: (await visitor('status')).cookie })
+  await admin('poll')
+  const a = await guest(ip)
+  const pair = await Promise.all([a('submit', data), a('submit', { ...data, variant: 'B' })])
+  assert.equal(sqlite.prepare('SELECT count(*) n FROM desk_sessions').get().n, 2)
+  const other = await guest({ 'cf-connecting-ip': '192.0.2.2' })
+  await other('submit', team, 429)
+  for (const job of pair) await a('cancel', { id: job.id })
+  const use = async (person) => {
+    advance(11000)
+    await admin('poll')
+    const { id } = await person('submit', team)
+    await person('cancel', { id })
+  }
+  const old = client({ cookie: invited.cookie, ...ip })
+  await use(old)
+  for (let i = 0; i < 3; i++) await use(a)
+  for (const test of [a, old, await guest(ip)]) {
+    assert.equal((await test('status')).remaining, 0)
+    await test('submit', team, 429)
+  }
+  for (let i = 0; i < 3; i++) {
+    const person = await guest({ 'cf-connecting-ip': '192.0.2.' + (i + 3) })
+    for (let j = 0; j < 6; j++) await use(person)
+  }
+  assert.equal((await admin('poll')).stats.remaining, 0)
+  assert.equal((await other('status')).remaining, 0)
+  await other('submit', data, 429)
+  assert.equal(sqlite.prepare('SELECT count(*) n FROM guest_generations').get().n, 24)
+  advance(86400000)
+  assert.equal((await a('status')).remaining, 6)
+})
+
 function split(value) {
   const bytes = Buffer.from(value)
   const chunks = []

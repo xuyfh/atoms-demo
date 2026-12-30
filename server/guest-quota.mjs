@@ -28,6 +28,34 @@ export function guestSession(request) {
   return { token, setCookie }
 }
 
+// Admission and the read-only counter must see exactly the same visitor,
+// network and UTC day. Only the conditional INSERT below can spend a use.
+async function usageQuery(request, now) {
+  const today = Math.floor(now / day) * day
+  const { token, setCookie } = guestSession(request)
+  const visitor = await digest('visitor:' + token)
+  // Only the Sites edge may supply the network identifier. Never use X-Forwarded-For.
+  // Without a network signal, group new sessions for burst protection only.
+  const ip = request.headers.get('cf-connecting-ip')
+  const network = ip ? await digest(today + ':' + ip) : setCookie ? '' : null
+  const counts = `SELECT
+    count(*) FILTER (WHERE started>=?) AS total,
+    count(*) FILTER (WHERE started>=? AND (visitor=? OR (network=? AND network<>''))) AS used,
+    count(*) FILTER (WHERE started>? AND (visitor=? OR network=?)) AS burst,
+    count(*) FILTER (WHERE active_until>?) AS active
+    FROM guest_generations`
+  const params = [today, today, visitor, network, now - burstWindow, visitor, network, now]
+  return { counts, params, today, visitor, network, setCookie }
+}
+
+export async function guestRemaining(request, env, { daily, perVisitor, now }) {
+  const { counts, params } = await usageQuery(request, now)
+  const { total, used } = await env.DB.prepare(counts)
+    .bind(...params)
+    .first()
+  return Math.max(0, Math.min(daily - total, perVisitor - used))
+}
+
 // One row per accepted generation, including cancelled or failed attempts.
 // An active lease expires even when the worker is interrupted before release.
 export async function reserveGuest(
@@ -37,28 +65,13 @@ export async function reserveGuest(
 ) {
   if (!lease || ![daily, perVisitor, concurrency, lease, now].every((n) => Number.isSafeInteger(n) && n >= 0))
     throw Object.assign(Error('公开生成服务配置无效。'), { status: 503 })
-  const today = Math.floor(now / day) * day
+  const { counts, params, today, visitor, network, setCookie } = await usageQuery(request, now)
   const untilTomorrow = today + day - now
   if (!daily || !perVisitor || !concurrency) deny('公开生成已暂停。', untilTomorrow)
-
-  const { token, setCookie } = guestSession(request)
-  const visitor = await digest('visitor:' + token)
-  // Only the Sites edge may supply the network identifier. Never use X-Forwarded-For.
-  // Without a network signal, group new sessions for burst protection only.
-  const ip = request.headers.get('cf-connecting-ip')
-  const network = ip ? await digest(today + ':' + ip) : setCookie ? '' : null
   const id = crypto.randomUUID()
   const sql = (query, ...args) => env.DB.prepare(query).bind(...args)
-
   // D1 executes the entire batch in one transaction. A conditional insert
   // prevents parallel workers from spending the last credit more than once.
-  const counts = `SELECT
-    count(*) FILTER (WHERE started>=?) AS total,
-    count(*) FILTER (WHERE started>=? AND (visitor=? OR (network=? AND network<>''))) AS used,
-    count(*) FILTER (WHERE started>? AND (visitor=? OR network=?)) AS burst,
-    count(*) FILTER (WHERE active_until>?) AS active
-    FROM guest_generations`
-  const params = [today, today, visitor, network, now - burstWindow, visitor, network, now]
   const [, result, usage] = await env.DB.batch([
     sql(
       'DELETE FROM guest_generations WHERE started<? AND active_until<=?',

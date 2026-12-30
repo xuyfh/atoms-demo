@@ -1,5 +1,5 @@
 import { isDeskBrief } from '../src/desk-brief.mjs'
-import { reserveGuest } from './guest-quota.mjs'
+import { guestRemaining, reserveGuest } from './guest-quota.mjs'
 import { TEAM_JOB_MS, PART_BYTES } from '../src/desk-protocol.mjs'
 import { MAX_HTML, pageIssue } from './html.mjs'
 
@@ -47,18 +47,63 @@ async function hash(text) {
   const digest = await crypto.subtle.digest('SHA-256', utf8.encode(text))
   return btoa(String.fromCharCode(...new Uint8Array(digest)))
 }
+function deskKey(secret) {
+  return crypto.subtle.importKey('raw', utf8.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, [
+    'sign',
+    'verify',
+  ])
+}
+const signatureBytes = (hex) => Uint8Array.from(hex.match(/../g), (pair) => parseInt(pair, 16))
 async function verifyOwner(secret, auth, action, text) {
   const fields = /^([1-9]\d{12})\.([0-9a-f]{64})$/.exec(auth)
   if (!fields || Math.abs(Date.now() - Number(fields[1])) > 30000) return false
-  const key = await crypto.subtle.importKey(
-    'raw',
-    utf8.encode(secret),
-    { name: 'HMAC', hash: 'SHA-256' },
-    false,
-    ['verify'],
+  const message = utf8.encode(fields[1] + '\n' + action + '\n' + text)
+  return crypto.subtle.verify('HMAC', await deskKey(secret), signatureBytes(fields[2]), message)
+}
+function deskCookie(value, until, now) {
+  return (
+    cookieName +
+    '=' +
+    value +
+    '; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=' +
+    Math.ceil((until - now) / 1000)
   )
-  const signature = Uint8Array.from(fields[2].match(/../g), (pair) => parseInt(pair, 16))
-  return crypto.subtle.verify('HMAC', key, signature, utf8.encode(fields[1] + '\n' + action + '\n' + text))
+}
+
+// An explicit, fixed window is required. Reloading the page, clearing storage
+// or redeploying the Worker cannot start a new trial. Status is read-only in D1.
+async function publicAccess(secret, start, now, raw, issue) {
+  const expires = start + 7 * day
+  if (!Number.isSafeInteger(start) || start <= 0 || !Number.isSafeInteger(expires) || now < start)
+    return { reason: 'paused' }
+  if (now >= expires) return { reason: 'expired' }
+  const key = await deskKey(secret)
+  const message = (id) => utf8.encode('forma-public-v1:' + expires + ':' + id)
+  const [id, mac, extra] = (raw ?? '').split('.')
+  if (
+    extra === undefined &&
+    validId(id) &&
+    validDigest(mac) &&
+    (await crypto.subtle.verify('HMAC', key, signatureBytes(mac), message(id)))
+  )
+    return { token: id, expires }
+  if (!issue) return { reason: 'missing' }
+  const token = crypto.randomUUID()
+  const signed = await crypto.subtle.sign('HMAC', key, message(token))
+  const hex = Array.from(new Uint8Array(signed), (b) => b.toString(16).padStart(2, '0')).join('')
+  return { token, expires, cookie: deskCookie(token + '.' + hex, expires, now) }
+}
+
+function quotaFor(request, token, trial, retry, now) {
+  // Ignore any separate guest cookie. The original, already-issued acceptance
+  // session is the only exception to network accounting. It still spends global uses.
+  const headers = new Headers({ cookie: '__Host-forma-guest=' + token })
+  const ip = request.headers.get('cf-connecting-ip')
+  if (ip && !trial) headers.set('cf-connecting-ip', ip)
+  return {
+    request: new Request(request.url, { headers }),
+    limits: { ...quota, now, perVisitor: trial ? 2 + retry : quota.perVisitor },
+  }
 }
 function stepsJSON(steps) {
   if (steps === undefined) return null
@@ -409,12 +454,7 @@ async function handle(request, env) {
     ])
     const session = bound.results[0]
     if (!session) fail(410, '邀请已失效、已被使用或已撤销。')
-    const cookie =
-      cookieName +
-      '=' +
-      token +
-      '; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=' +
-      Math.ceil((session.expires - now) / 1000)
+    const cookie = deskCookie(token, session.expires, now)
     return reply(
       {
         active: true,
@@ -435,7 +475,7 @@ async function handle(request, env) {
     .map((v) => v.trim())
     .find((v) => v.startsWith(cookieName + '='))
     ?.slice(cookieName.length + 1)
-  const session = validId(raw)
+  const invited = validId(raw)
     ? await sql(
         'SELECT id,expires,trial,trial_retry FROM desk_sessions WHERE owner=? AND browser=? AND expires>?',
         owner,
@@ -443,22 +483,49 @@ async function handle(request, env) {
         now,
       ).first()
     : null
-  if (action === 'status') {
-    if (!session) return reply({ active: false, online: false })
-    return reply({
-      active: true,
-      online: !!(await online().first()),
-      expiresAt: session.expires,
-      team: true,
-      ...(session.trial ? { trial: true, trialRetry: !!session.trial_retry } : {}),
-    })
+  const access = invited
+    ? null
+    : await publicAccess(secret, Number(env.FORMA_CODEX_START), now, raw, action === 'status')
+  if (!invited && !access.token) {
+    if (action === 'status') return reply({ active: false, online: false, reason: access.reason })
+    fail(403, access.reason === 'expired' ? '公开体验已结束。' : '请刷新页面并允许本站使用 Cookie。')
   }
-  if (!session) fail(403, '请先使用有效的演示邀请。')
-  const sid = session.id
+  const token = invited ? raw : access.token
+  const browser = invited ? await hash(token) : 'public:' + (await hash(token))
+  const budget = quotaFor(request, token, invited?.trial, invited?.trial_retry, now)
+  if (action === 'status') {
+    const [host, remaining] = await Promise.all([
+      online().first(),
+      guestRemaining(budget.request, env, budget.limits),
+    ])
+    return reply(
+      {
+        active: true,
+        online: !!host,
+        expiresAt: invited?.expires ?? access.expires,
+        remaining,
+        team: true,
+        ...(!invited ? { public: true } : {}),
+        ...(invited?.trial ? { trial: true, trialRetry: !!invited.trial_retry } : {}),
+      },
+      200,
+      access?.cookie ? { 'Set-Cookie': access.cookie } : {},
+    )
+  }
+  const session =
+    invited ??
+    (await sql(
+      'SELECT id FROM desk_sessions WHERE owner=? AND browser=? AND expires>?',
+      owner,
+      browser,
+      now,
+    ).first())
+  const sid = session?.id
+  if (!session && action !== 'submit') fail(403, '未找到本浏览器的任务。')
   if (action === 'submit') {
     const { prompt, previous = '', variant, recipient, previousDigest } = body
     const team = body.team === true
-    if (session.trial && !team) fail(403, '验收邀请只可使用团队模式。')
+    if (invited?.trial && !team) fail(403, '验收邀请只可使用团队模式。')
     const fields = team
       ? ['prompt', 'variant', 'team', 'recipient', 'previousDigest']
       : ['prompt', 'previous', 'variant']
@@ -478,42 +545,50 @@ async function handle(request, env) {
     if (!isDeskBrief(prompt, !!(previousDigest || previous))) fail(400, '请选择支持的演示需求。')
     if (
       (previous || previousDigest) &&
-      !(await sql(
-        'SELECT 1 FROM desk_outputs WHERE session_id=? AND digest=?',
-        sid,
-        previousDigest ? asBase64(previousDigest) : await hash(previous),
-      ).first())
+      (!session ||
+        !(await sql(
+          'SELECT 1 FROM desk_outputs WHERE session_id=? AND digest=?',
+          sid,
+          previousDigest ? asBase64(previousDigest) : await hash(previous),
+        ).first()))
     )
       fail(409, '只能继续修改本次演示生成的原始网页。')
     if (!(await online().first())) fail(503, '演示主机暂时离线，请稍后重试。')
-    // A separate, visitor-controlled quota cookie must not reset this invitation's allowance.
-    const headers = new Headers({ cookie: '__Host-forma-guest=' + raw })
-    const ip = request.headers.get('cf-connecting-ip')
-    // Only the one server-issued acceptance invitation has a separate network
-    // bucket. Its leases still count towards global usage and concurrency.
-    if (ip && !session.trial) headers.set('cf-connecting-ip', ip)
-    const lease = await reserveGuest(new Request(request.url, { headers }), env, {
-      ...quota,
-      now,
-      perVisitor: session.trial ? 2 + session.trial_retry : quota.perVisitor,
+    const lease = await reserveGuest(budget.request, env, {
+      ...budget.limits,
       lease: team ? TEAM_JOB_MS : undefined,
     })
     try {
-      const submitted = await sql(
-        `INSERT INTO desk_jobs(id,session_id,phase,created,expires,prompt,previous,variant,team,recipient)
-        SELECT ?,id,'queued',?,?,?,?,?,?,? FROM desk_sessions WHERE id=? AND owner=? AND expires>?`,
-        lease.id,
-        now,
-        now + (team ? TEAM_JOB_MS : duration),
-        prompt.trim(),
-        team ? (previousDigest ?? null) : previous,
-        variant,
-        Number(team),
-        recipient ?? null,
-        sid,
-        owner,
-        now,
-      ).run()
+      // Opening the demo creates no database records. Only a budgeted first
+      // submission can materialize the session. Two parallel variants share it.
+      const batch = []
+      if (!session)
+        batch.push(
+          sql(
+            'INSERT INTO desk_sessions(owner,browser,expires) VALUES(?,?,?) ON CONFLICT(browser) DO NOTHING',
+            owner,
+            browser,
+            access.expires,
+          ),
+        )
+      batch.push(
+        sql(
+          `INSERT INTO desk_jobs(id,session_id,phase,created,expires,prompt,previous,variant,team,recipient)
+        SELECT ?,id,'queued',?,?,?,?,?,?,? FROM desk_sessions WHERE browser=? AND owner=? AND expires>?`,
+          lease.id,
+          now,
+          now + (team ? TEAM_JOB_MS : duration),
+          prompt.trim(),
+          team ? (previousDigest ?? null) : previous,
+          variant,
+          Number(team),
+          recipient ?? null,
+          browser,
+          owner,
+          now,
+        ),
+      )
+      const submitted = (await db.batch(batch)).at(-1)
       if (!submitted.meta.changes) fail(403, '本次演示已结束。')
     } catch (e) {
       await lease.release()

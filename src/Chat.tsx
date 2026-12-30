@@ -93,7 +93,6 @@ interface Props extends TeamControls {
   guestUnavailable?: string
   reconnect: () => void
   reconnecting: boolean
-  remaining?: number
   onlineCodex?: string
   useLocal: () => void
   model: string
@@ -302,7 +301,6 @@ export function Chat({
   guestUnavailable,
   reconnect,
   reconnecting,
-  remaining,
   onlineCodex,
   useLocal,
   model,
@@ -329,8 +327,12 @@ export function Chat({
   const log = useRef<HTMLDivElement>(null)
   const box = useRef<HTMLTextAreaElement>(null)
   const file = current(project)
+  const remaining = guest?.remaining
+  const exhausted = remaining === 0
   const request =
-    guest && !busy && input.trim() ? deskRequest(input.trim(), file, guest, team, recipient) : undefined
+    guest && !busy && !exhausted && input.trim()
+      ? deskRequest(input.trim(), file, guest, team, recipient)
+      : undefined
   const teamLock = guest?.trial
     ? '验收邀请仅支持团队模式。'
     : guest && file?.desk
@@ -355,16 +357,16 @@ export function Chat({
     },
   }
   const queueing = busy && controls.team
-  const usage = controls.team
-    ? guest
-      ? '远程团队 · 无需密钥'
-      : (dual ? '两支团队 · ' : '') + '额外使用本机额度'
-    : mode === 'codex'
-      ? dual
-        ? '并行两版 · 使用本机额度'
-        : '使用本机额度'
-      : guest
-        ? '已受邀 · 无需密钥'
+  const usage = guest
+    ? guest.public
+      ? '免登录 · 无需密钥'
+      : '已受邀 · 无需密钥'
+    : controls.team
+      ? (dual ? '两支团队 · ' : '') + '额外使用本机额度'
+      : mode === 'codex'
+        ? dual
+          ? '并行两版 · 使用本机额度'
+          : '使用本机额度'
         : saved
   function fill(value: string) {
     clear()
@@ -384,7 +386,7 @@ export function Chat({
     }
   }
   function submit() {
-    if (!input.trim() || brief) return
+    if (!input.trim() || brief || exhausted) return
     if (busy) {
       if (queueing) enqueue(input.trim())
       return
@@ -566,7 +568,7 @@ export function Chat({
             <h1>你今天会构建什么？</h1>
             {onlineCodex && (
               <a className="codex-home" href={onlineCodex} target="_blank" rel="noopener noreferrer">
-                打开云端工作台，查看受邀演示状态 <ArrowUpRight />
+                打开云端工作台，体验 Codex 生成与生图 <ArrowUpRight />
               </a>
             )}
           </div>
@@ -767,7 +769,13 @@ export function Chat({
               (items, group) =>
                 items.length > 0 && (
                   <div className="queued-list" key={group}>
-                    <small>{group === 1 ? '将按顺序执行 · 继续使用本机额度' : '已暂停 · 点击取回草稿'}</small>
+                    <small>
+                      {group === 0
+                        ? '已暂停 · 点击取回草稿'
+                        : guest
+                          ? '将按顺序执行 · 每次使用 1 次体验额度'
+                          : '将按顺序执行 · 继续使用本机额度'}
+                    </small>
                     {items.map((text, i) => (
                       <div className="queued-message" key={i}>
                         <span>{i + 1}</span>
@@ -914,7 +922,7 @@ export function Chat({
                     <Columns2 />
                     双方案
                   </button>
-                  {queueing && input.trim() && (
+                  {queueing && !exhausted && input.trim() && (
                     <button className="queue-add" onClick={submit} aria-label="加入队列">
                       加入队列
                     </button>
@@ -928,7 +936,7 @@ export function Chat({
                       className="send"
                       aria-label="发送需求"
                       title="发送 (Enter)"
-                      disabled={!input.trim()}
+                      disabled={!input.trim() || exhausted}
                       onClick={submit}
                     >
                       <ArrowUp />
@@ -960,10 +968,18 @@ export function Chat({
               ? guest.trialRetry
                 ? '验收专用 · 2 次团队任务和 1 次补测。'
                 : '验收专用 · 共 2 次团队任务。'
-              : '每位访客每天最多 6 次，UTC 00:00 刷新。'}
+              : '每人每天最多 6 次，全站 24 次，UTC 00:00 刷新。'}
             {dual && <b>双方案用 2 次。</b>}
-            {remaining !== undefined && <b>剩余 {remaining} 次。</b>}
+            {remaining !== undefined && <b role="status">剩余 {remaining} 次。</b>}
           </span>
+          {exhausted && !busy && !problem && (
+            <span>
+              {guest.trial ? '验收额度已用完。' : '今日额度已用完，重置后请刷新页面。'}
+              <button type="button" onClick={useLocal}>
+                切换到本地引擎
+              </button>
+            </span>
+          )}
         </small>
       )}
       {!replaying && guestUnavailable && (

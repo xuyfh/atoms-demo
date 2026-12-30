@@ -33,7 +33,7 @@ export function TeamMenu({ available, team, setTeam, teamExample, teamLock, usag
       </button>
       <small id={id}>
         Mike 协调团队，输入 @ 指定协作重点。
-        {teamLock ?? (available ? (usage ?? teamUsage) : '启用需连接并选用本机 Codex CLI。')}
+        {teamLock ?? (available ? (usage ?? teamUsage) : '启用需选用在线的 Codex 远程演示或本机 Codex CLI。')}
       </small>
       <button onClick={teamExample}>
         <PlayCircle />
@@ -252,7 +252,7 @@ export function TeamPicker({ controls, field, input, update, submit, busy, queue
                 <small>
                   {available
                     ? (controls.teamLock ?? 'Mike 将协调团队。' + (controls.usage ?? teamUsage))
-                    : '团队模式需要本机 Codex CLI。可以先看一次协作回放。'}
+                    : '团队模式需要 Codex 远程演示或本机 Codex CLI。可以先看一次协作回放。'}
                 </small>
                 {available && !controls.teamLock ? (
                   <button

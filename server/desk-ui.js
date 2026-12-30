@@ -39,12 +39,10 @@ function paint() {
         ? '正在重新连接'
         : '正在连接站点'
   el('message').textContent = paused
-    ? stats?.invited
-      ? '恢复后，已有邀请仍然有效。'
-      : '当前没有有效邀请。恢复接单后可创建新邀请。'
+    ? '已停止接收新任务，恢复后仍按原额度计次。'
     : connected
-      ? '已连接公网工作台，受邀任务将自动生成和迭代。'
-      : error || '连接后，受邀浏览器提交的网页任务会自动运行。'
+      ? '试用期内任何访客均可提交任务，公开体验和专属邀请共用今日额度。'
+      : error || '连接后，试用期内的公开任务和受邀任务会自动运行。'
   el('toggle').textContent = paused ? '恢复接单' : '暂停接单'
   el('toggle').disabled = busy || (!connected && !paused)
   el('invite').disabled = busy || !connected || paused
@@ -131,7 +129,7 @@ async function control(action) {
     }
     if (action === 'revoke') {
       hideInvite()
-      notice('已撤销所有邀请，接单已暂停。')
+      notice('已清除全部会话和邀请，接单已暂停。')
     }
   } catch {
     notice('操作未确认，请检查连接并重试。')

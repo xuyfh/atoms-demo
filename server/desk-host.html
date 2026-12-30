@@ -21,12 +21,12 @@
         <div>
           <div id="status" role="status">正在连接站点</div>
           <h1>Codex 演示主机</h1>
-          <p id="message">连接后，受邀浏览器提交的网页任务会自动运行。</p>
+          <p id="message">连接后，试用期内的公开任务和受邀任务会自动运行。</p>
         </div>
         <button type="button" id="toggle" disabled>暂停接单</button>
       </section>
       <div class="metrics">
-        <div>已绑定浏览器<strong id="bound">—</strong></div>
+        <div>已接入浏览器<strong id="bound">—</strong></div>
         <div>待领取邀请<strong id="unused">—</strong></div>
         <div>今日剩余额度<strong id="left">—</strong></div>
         <div>进行中<strong id="count">—</strong></div>
@@ -38,8 +38,8 @@
       <section class="invite">
         <div class="row">
           <div>
-            <h2>邀请体验</h2>
-            <p id="purpose">每人一条链接，仅首个打开的浏览器可用。有效期 7 天。</p>
+            <h2>单独邀请（可选）</h2>
+            <p id="purpose">公开试用无需邀请。专属链接仅首个浏览器可领取，7 天有效。</p>
           </div>
           <button class="primary" id="invite" disabled>＋ 创建专属邀请</button>
         </div>
@@ -65,12 +65,12 @@
           次，每位访客每天 6 次。并行两版计 2 次。
         </p>
         <div class="row">
-          <span id="activity">等待连接</span><button id="revoke" disabled>撤销全部邀请</button>
+          <span id="activity">等待连接</span><button id="revoke" disabled>清除会话并暂停</button>
         </div>
       </section>
       <dialog id="confirm">
-        <h2>撤销所有邀请并暂停接单？</h2>
-        <p>正在生成的任务会停止，已绑定的浏览器也会失去访问权限。已收到的作品会保留。</p>
+        <h2>清除全部会话和邀请并暂停接单？</h2>
+        <p>在途任务会停止，已收到的作品会保留，但无法再通过原会话迭代。恢复后，试用期内的访客可再次提交新任务。已用额度不变。</p>
         <div class="row"><button id="cancel">取消</button><button id="confirm-revoke">确认撤销</button></div>
       </dialog>
     </main>

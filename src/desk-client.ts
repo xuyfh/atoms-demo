@@ -12,7 +12,9 @@ export const deskTeamModel = 'Codex · 远程团队'
 export const deskTeamUsage = '每次团队任务按需发起最多 6 次 Codex 生图请求，含扩图。'
 export type GuestAccess = {
   invited: boolean
+  public: boolean
   expiresAt?: number
+  remaining?: number
   team: boolean
   trial: boolean
   trialRetry?: boolean
@@ -47,8 +49,15 @@ export function deskRequest(
 
 const unavailable = '暂时无法连接远程演示，请稍后重试。'
 const malformed = '远程演示返回的数据不完整，请稍后重试。'
+const validBalance = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 type Action = 'redeem' | 'status' | 'submit' | 'read' | 'part' | 'ack' | 'cancel'
-async function post(action: Action, body: object, signal = AbortSignal.timeout(8000)) {
+async function post(
+  action: Action,
+  body: object,
+  signal = AbortSignal.timeout(8000),
+  onRemaining?: (count: number) => void,
+) {
   const response = await fetch('./api/desk/' + action, {
     method: 'POST',
     mode: 'same-origin',
@@ -61,6 +70,8 @@ async function post(action: Action, body: object, signal = AbortSignal.timeout(8
     keepalive: action === 'cancel' || action === 'ack',
     signal,
   })
+  // A 429 from the burst or concurrency gate does not spend a credit.
+  if (response.status === 429 && response.headers.get('X-Forma-Remaining') === '0') onRemaining?.(0)
   if (response.status >= 500 && (action === 'read' || action === 'part')) throw new TypeError(unavailable)
   const result: unknown = await response.json().catch(() => null)
   signal.throwIfAborted()
@@ -68,6 +79,7 @@ async function post(action: Action, body: object, signal = AbortSignal.timeout(8
   if (typeof data?.error === 'string' && data.error) throw Error(data.error)
   if (!response.ok) throw Error(unavailable)
   if (!data) throw Error(malformed)
+  if (validBalance(data.remaining)) onRemaining?.(data.remaining)
   return data
 }
 
@@ -76,18 +88,27 @@ export async function connectDesk(
 ): Promise<{ guest?: GuestAccess; guestUnavailable?: string }> {
   try {
     if (token !== undefined) {
-      if (!token) throw Error('演示邀请不完整，请使用主理人发来的专属链接。')
+      if (!token) throw Error('邀请链接不完整，请重新连接以查看公开演示状态。')
       await post('redeem', { token })
     }
     const status = await post('status', {})
-    if (status.active === false)
-      return { guestUnavailable: '远程演示仅限受邀访客。请使用专属邀请链接，或直接体验本地引擎。' }
+    if (status.active === false) {
+      const reason =
+        status.reason === 'expired'
+          ? 'Codex 公开试用已结束。'
+          : status.reason === 'paused'
+            ? 'Codex 公开演示已暂停。'
+            : 'Codex 远程演示暂不可用。'
+      return { guestUnavailable: reason + '可使用本地引擎或查看团队回放。' }
+    }
     if (status.active !== true || typeof status.online !== 'boolean') throw Error(malformed)
-    if (!status.online) return { guestUnavailable: '已授权，主理人的 Mac 暂时离线。可先使用本地引擎。' }
+    if (!status.online) return { guestUnavailable: 'Codex 演示主机暂时离线。可先使用本地引擎。' }
     const expiresAt = typeof status.expiresAt === 'number' ? status.expiresAt : undefined
     return {
       guest: {
         invited: token !== undefined,
+        public: status.public === true,
+        remaining: validBalance(status.remaining) ? status.remaining : undefined,
         expiresAt,
         team: status.team === true,
         trial: status.trial === true,
@@ -244,10 +265,8 @@ export async function generateDesk(
   deadline.throwIfAborted()
   // Keep the short submission alive until its ID arrives, including a stop that
   // races acceptance. A stopped run must still cancel the accepted task by ID.
-  const { id, remaining } = await post('submit', body)
+  const { id } = await post('submit', body, undefined, onRemaining)
   if (typeof id !== 'string' || !id) throw Error(malformed)
-  if (typeof remaining === 'number' && Number.isSafeInteger(remaining) && remaining >= 0)
-    onRemaining(remaining)
   let lastPhase: string | undefined
   try {
     while (true) {
