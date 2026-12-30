@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { randomBytes } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { chromium } from 'playwright'
 
@@ -222,6 +223,46 @@ try {
   await fits()
   assert.deepEqual(errors, [])
   console.log('PASS · 首页、模糊需求澄清、抽奖、签到、刷新后记录与计划保留')
+
+  // A high-entropy inline asset can fit the HTML limit yet overflow the URL.
+  await page.setViewportSize({ width: 1360, height: 820 })
+  await click('代码')
+  await click('编辑代码')
+  const large =
+    '<!doctype html><html><body><!--' +
+    randomBytes(1600000).toString('base64') +
+    '--><button></button><script>const b=document.querySelector("button");b.textContent=localStorage.getItem("count")||"0";b.onclick=()=>localStorage.setItem("count",b.textContent=String(+b.textContent+1))</script></body></html>'
+  await source.fill(large)
+  await click('保存版本')
+  await frame.getByRole('button', { name: '0' }).click()
+  await click('发布')
+  await click('立即上线')
+  await page
+    .getByRole('alert')
+    .filter({ hasText: /导出 HTML/ })
+    .waitFor()
+  await click('稍后')
+  const largeOpening = context.waitForEvent('page')
+  await click('在新标签页中打开')
+  const local = await largeOpening
+  await local.getByText('本机预览', { exact: true }).waitFor()
+  assert.match(new URL(local.url()).hash, /^#preview=1\.[0-9a-f-]{36}$/)
+  assert.doesNotMatch(await local.locator('iframe').getAttribute('sandbox'), /allow-same-origin/)
+  assert.equal(await local.evaluate(() => opener === null), true)
+  const localFrame = local.frameLocator('iframe')
+  await localFrame.getByRole('button', { name: '0' }).click()
+  await localFrame.getByRole('button', { name: '1' }).click()
+  await local.waitForFunction(() =>
+    Object.keys(localStorage).some(
+      (key) => key.startsWith('forma:sandbox-entry:"preview:') && localStorage.getItem(key) === '"2"',
+    ),
+  )
+  await local.reload()
+  await localFrame.getByRole('button', { name: '2' }).waitFor()
+  await frame.getByRole('button', { name: '1' }).waitFor()
+  await local.close()
+  assert.deepEqual(errors, [])
+  console.log('PASS · 超长自定义链接提示导出，本机新标签沙箱可刷新、与原作品存档隔离')
 } finally {
   await browser.close()
 }

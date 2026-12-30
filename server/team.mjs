@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto'
+import { imageFormat } from '../src/inline-image.mjs'
+import { PAGE_LIMIT_LABEL } from '../src/limits.mjs'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { actions, callPage, result, valid } from './page-actions.mjs'
@@ -234,7 +236,7 @@ export function createTeam(
     }
     try {
       task.throwIfAborted()
-      const { src, width, height, matted, frames, expanded } = await renderImage(
+      const { src, width, height, matted, frames, expanded, preview } = await renderImage(
         prompt,
         budget,
         task,
@@ -243,8 +245,10 @@ export function createTeam(
       )
       task.throwIfAborted()
       if (closed || complete || signal?.aborted) return refuse('会话已结束。')
+      const format = imageFormat(src)
       if (
-        !/^data:image\/webp;base64,[a-zA-Z0-9+/]+={0,2}$/.test(src) ||
+        !format ||
+        (preview !== undefined && imageFormat(preview) !== 'webp') ||
         src.length > budget ||
         !Number.isInteger(width) ||
         !Number.isInteger(height) ||
@@ -260,7 +264,7 @@ export function createTeam(
         width +
         ' × ' +
         height +
-        ' · WebP · ' +
+        (format === 'png' ? ' · 无损 PNG · ' : ' · WebP · ') +
         Math.ceil(src.length / 1024) +
         ' KiB（内联）' +
         (expanded === true ? ' · 32∶9 左右全景' : expanded === false ? ' · 扩图未完成，保留中央原图' : '') +
@@ -282,7 +286,9 @@ export function createTeam(
           image.id +
           '}}" alt="' +
           name +
-          '"> 。占位符仅能放在 img 的 src，读取和精确编辑时保持不变。包含内联素材的整个页面上限 256 KiB。',
+          '"> 。占位符仅能放在 img 的 src，读取和精确编辑时保持不变。包含内联素材的整个页面上限 ' +
+          PAGE_LIMIT_LABEL +
+          '。',
       )
       if (expanded !== undefined)
         message.content[0].text +=
@@ -290,7 +296,15 @@ export function createTeam(
             ? '已自动向左右扩图并合成为一张 32:9 全景。'
             : '本次自动扩图未成功，已保留中央场景，请在交付摘要说明。') +
           '背景只用这一张图，始终铺满整个视口，宽高各 100%，object-fit:cover;object-position:center，所有尺寸都禁止拉伸、模糊填边、重复或镜像。'
-      message.content.push({ type: 'image', mimeType: 'image/webp', data: src.split(',')[1] })
+      if (preview)
+        message.content[0].text +=
+          '工具展示的是预览，HTML 通过占位符直接使用全尺寸无损 PNG 原图。不要重采样。'
+      const reference = preview ?? src
+      message.content.push({
+        type: 'image',
+        mimeType: 'image/' + (preview ? 'webp' : format),
+        data: reference.split(',')[1],
+      })
       return message
     } catch (error) {
       const cancelled = signal?.aborted

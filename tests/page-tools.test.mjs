@@ -1,3 +1,4 @@
+import { MAX_HTML } from '../src/limits.mjs'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
@@ -111,7 +112,8 @@ test('the CLI edits the short source while the saved document contains only the 
   assert.doesNotMatch(JSON.stringify(info), /base64/)
   const path = join(dir, 'index.html')
   assert.equal(await readFile(path, 'utf8'), full)
-  assert.equal(await call('read_page'), source)
+  const handles = source.replace('data:image/png;base64,AAAB', '{{image-1}}')
+  assert.equal(await call('read_page'), handles)
   assert.equal(await call('read_page', { start: source.indexOf('冬日'), length: 4 }), '冬日游戏')
   await call('edit_page', { edits: [{ find: '冬日游戏', replace: '冬日活动' }] })
   assert.equal(await readFile(path, 'utf8'), full.replace('冬日游戏', '冬日活动'))
@@ -126,15 +128,15 @@ test('the CLI edits the short source while the saved document contains only the 
   )
   // Editing an imported previous version takes the same path, without any in-memory project state.
   await writeFile(path, full)
-  assert.equal(await call('read_page'), source)
+  assert.equal(await call('read_page'), handles)
   const textOnly = '<code>{{WINTER_SKY}}</code><img src="{{OTHER}}">'
   const written = await request('tools/call', { name: 'write_page', arguments: { html: textOnly } })
   assert.equal(written.structuredContent, undefined)
   assert.equal(await readFile(path, 'utf8'), textOnly)
 })
 
-test('solo stdio reuses a team page without returning WebP bytes or renumbering existing handles', async (t) => {
-  const background = 'data:image/webp;base64,' + 'QUJD'.repeat(20000)
+test('solo stdio reuses a team page without returning embedded PNG or WebP bytes or renumbering existing handles', async (t) => {
+  const background = 'data:image/png;base64,' + 'QUJD'.repeat(1000000)
   const props = 'data:image/webp;base64,' + 'REVG'.repeat(14000)
   const prizes = 'data:image/webp;base64,' + 'R0hJ'.repeat(12000)
   const template = '<img src="{{image-1}}"><img src="{{image-2}}"><img src="{{image-3}}"><h1>礼盒</h1>'
@@ -221,11 +223,11 @@ test('unresolved, misplaced and oversized image references cannot overwrite the 
   const save = (html) => callPage(dir, { name: 'write_page', arguments: { html } }, undefined, images)
   const two = source.repeat(2)
   const bytes = materializePage(two, images).bytes
-  const exact = two + 'x'.repeat(256 * 1024 - bytes)
+  const exact = two + 'x'.repeat(MAX_HTML - bytes)
   assert.equal((await save(exact)).isError, false)
   const path = join(dir, 'index.html')
   const original = await readFile(path)
-  assert.equal(original.length, 256 * 1024)
+  assert.equal(original.length, MAX_HTML)
   for (const invalid of [
     '<img src="{{image-2}}">',
     '<img src="{{image-1}}?size=small">',
@@ -250,11 +252,11 @@ test('repeated or oversized embedded images fail before rewriting the last good 
   await call('write_page', { html: img })
   const path = join(dir, 'index.html')
   const original = await readFile(path, 'utf8')
-  const remaining = 256 * 1024 - Buffer.byteLength(original)
+  const remaining = MAX_HTML - Buffer.byteLength(original)
   assert.ok(remaining > 0)
   await call('write_page', { html: img + 'x'.repeat(remaining) })
-  assert.equal((await readFile(path)).length, 256 * 1024)
-  assert.match(await call('write_page', { html: img + 'x'.repeat(remaining - 1) + '雪' }, true), /256 KiB/)
+  assert.equal((await readFile(path)).length, MAX_HTML)
+  assert.match(await call('write_page', { html: img + 'x'.repeat(remaining - 1) + '雪' }, true), /16 MiB/)
   assert.match(await call('write_page', { html: img.repeat(8000) }, true), /最多使用一次/)
   assert.match(await call('edit_page', { edits: [{ find: img, replace: img + img }] }, true), /最多使用一次/)
   assert.equal(await readFile(path, 'utf8'), original + 'x'.repeat(remaining))
@@ -267,7 +269,7 @@ test('stdio MCP rejects unsupported arguments, oversized pages and ambiguous edi
   await call('shell', { command: 'echo' }, true)
   await call('read_brief', { path: '../index.html' }, true)
   await call('read_page', { start: -1 }, true)
-  await call('write_page', { html: '汉'.repeat(90000) }, true)
+  await call('write_page', { html: '汉'.repeat(Math.ceil(MAX_HTML / 3)) }, true)
   await call('write_page', { html: 'updated', path: 'brief.txt' }, true)
   await call('edit_page', { edits: [{ find: 'item', replace: 'a' }] }, true)
   await call('edit_page', { edits: [{ find: html, replace: 'b', path: 'brief.txt' }] }, true)

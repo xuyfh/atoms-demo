@@ -67,6 +67,24 @@ test('team mode is advertised and accepted only by a capable local CLI server', 
   assert.equal(calls, 0)
 })
 
+test('HD pages survive the request body, streamed draft and final response byte for byte', async (t) => {
+  const payload = 'data:image/png;base64,' + 'QUJD'.repeat(1024 * 1024)
+  const original = html.replace('<body>', '<body><img src="' + payload + '">')
+  const updated = original.replace('查看', '新标题')
+  const team = await fixture(
+    t,
+    async (_messages, _signal, previous, _emit, options) => {
+      assert.ok(previous === original)
+      options.draft(updated)
+      return updated
+    },
+    true,
+  )
+  const frames = await events(await team.send({ previous: original }, stream))
+  assert.ok(frames.find((f) => f.type === 'draft')?.html === updated)
+  assert.ok(frames.at(-1).html === updated)
+})
+
 test('malformed team routing fails before opening a stream or running a model', async (t) => {
   let calls = 0
   const { send } = await fixture(

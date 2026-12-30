@@ -51,6 +51,17 @@ export async function encodeImage(input, budget) {
   return encodeRaster(await decodeRaster(input), budget)
 }
 
+// The image in the HTML is the composited RGB raster at its original size.
+// Only the model's visual reference travels over MCP as a small WebP.
+export async function encodePanorama({ data, info }, budget) {
+  const header = 'data:image/png;base64,'
+  const { width, height, channels } = info
+  const bytes = await sharp(data, { raw: { width, height, channels } }).png().toBuffer()
+  if (header.length + 4 * Math.ceil(bytes.length / 3) > budget) throw Error('高清全景超出页面可用空间。')
+  const preview = await encodeRaster({ data, info }, 128 * 1024)
+  return { src: header + bytes.toString('base64'), width, height, preview: preview.src }
+}
+
 export async function encodeRaster(source, budget, grid) {
   const oversized = '图片无法压缩到网页剩余空间内，请减少素材。'
   if (!Number.isSafeInteger(budget) || budget <= prefix.length) throw Error(oversized)

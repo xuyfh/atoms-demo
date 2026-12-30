@@ -4,6 +4,20 @@ import { inheritState } from '../store'
 type CapturedGame = Exclude<GameExample, 'christmas'>
 
 async function sample(example: CapturedGame) {
+  if (example === 'panorama-hd') {
+    const [{ recording, request }, { panoramaHdPage }] = await Promise.all([
+      import('./panorama-hd-run'),
+      import('./panorama-hd-page'),
+    ])
+    return {
+      recording,
+      request,
+      name: '圣诞礼盒 · 高清全景',
+      html: panoramaHdPage,
+      summary:
+        '点击礼盒揭晓奖品，拉宽预览可查看高清全景。点「4× 回放」查看团队如何向两侧扩图、组合盒身与盒盖，并编排开盒动画。',
+    }
+  }
   if (example === 'panorama') {
     const { recording, request } = await import('./panorama-run')
     const { panoramaPage } = await import('./panorama-page')

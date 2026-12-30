@@ -1,8 +1,9 @@
-import { pageIssue, MAX_HTML } from './html.mjs'
+import { pageIssue, MAX_HTML, PAGE_LIMIT_LABEL } from './html.mjs'
 import { buildPrompt } from '../src/buildPrompt.mjs'
 
-const MAX_REQUEST = 640 * 1024
-const MAX_RESPONSE = 1024 * 1024
+// A JSON-escaped control byte may take six bytes on the wire. Validate the decoded HTML separately.
+const MAX_REQUEST = MAX_HTML * 6 + 64 * 1024
+const MAX_RESPONSE = MAX_REQUEST
 const NDJSON = 'application/x-ndjson'
 
 class RequestError extends Error {
@@ -111,7 +112,7 @@ async function input(req) {
   }
   if (variant !== 'A' && variant !== 'B') throw new RequestError(400, '请选择方案 A 或 B。')
   if (typeof previous !== 'string' || Buffer.byteLength(previous) > MAX_HTML) {
-    throw new RequestError(400, '上一版 HTML 格式有误或超过了 256 KiB。')
+    throw new RequestError(400, '上一版 HTML 格式有误或超过了 ' + PAGE_LIMIT_LABEL + '。')
   }
   return { prompt: prompt.trim(), previous, variant, provider, team, recipient }
 }
@@ -168,7 +169,7 @@ async function generate(config, { prompt, previous, variant, team, recipient }, 
     }
     emit({ ...check, status: 'running' })
     const oversized = Buffer.byteLength(html) > MAX_HTML
-    const problem = oversized ? '请精简代码，完整文件不能超过 256 KiB。' : pageIssue(html)
+    const problem = oversized ? '请精简代码，完整文件不能超过 ' + PAGE_LIMIT_LABEL + '。' : pageIssue(html)
     emit({
       ...check,
       status: problem ? 'failed' : 'done',

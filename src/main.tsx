@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { createRoot } from 'react-dom/client'
+import { MAX_HTML, PAGE_LIMIT_LABEL } from './limits.mjs'
 import {
   ChevronDown,
   Download,
@@ -51,6 +52,7 @@ const games = {
   layers: reviewExample,
   unbox: (projects: Project[]) => gameExample(projects, 'unbox'),
   panorama: (projects: Project[]) => gameExample(projects, 'panorama'),
+  'panorama-hd': (projects: Project[]) => gameExample(projects, 'panorama-hd'),
 }
 
 function findExample(key: string | null, version: string | null) {
@@ -59,6 +61,7 @@ function findExample(key: string | null, version: string | null) {
       return (projects: Project[]) => games.christmas(projects, version === '1')
     case 'unbox':
     case 'panorama':
+    case 'panorama-hd':
     case 'christmas-ai':
       return games[key]
     case 'layers':
@@ -369,6 +372,10 @@ function App() {
   }
   function edit(html: string, summary: string) {
     if (!file || controller.current || html === file.html) return
+    if (new Blob([html]).size > MAX_HTML) {
+      warn('未保存修改，单文件网页不能超过 ' + PAGE_LIMIT_LABEL + '。')
+      return
+    }
     setBrief('')
     const documentCopy = document.createElement('template')
     documentCopy.innerHTML = html

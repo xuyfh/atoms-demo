@@ -1,3 +1,4 @@
+import { MAX_HTML } from '../src/limits.mjs'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
@@ -89,12 +90,27 @@ test('rejects invalid requests before calling the provider', async () => {
     { ...draft, prompt: '  ' },
     { ...draft, prompt: 'a'.repeat(4001) },
     { ...draft, previous: 1 },
-    { ...draft, previous: '界'.repeat(90000) },
+    { ...draft, previous: '界'.repeat(Math.ceil(MAX_HTML / 3)) },
     { ...draft, variant: 'C' },
   ]) {
     assert.equal((await send(body)).status, 400)
   }
-  assert.equal((await send({ ...draft, previous: 'a'.repeat(700000) })).status, 413)
+  let status
+  await handleApi(
+    {
+      method: 'POST',
+      url: '/api/generate',
+      complete: true,
+      headers: { 'content-type': 'application/json', 'content-length': String(MAX_HTML * 7) },
+    },
+    {
+      writeHead(code) {
+        status = code
+      },
+      end() {},
+    },
+  )
+  assert.equal(status, 413)
   assert.equal((await send(draft, { 'Content-Type': 'text/plain' })).status, 415)
   assert.equal((await send(draft, { Origin: 'https://elsewhere.invalid' })).status, 403)
   assert.equal((await send(draft, { Origin: 'null' })).status, 403)

@@ -37,7 +37,7 @@ import { Menu } from './Menu'
 import type { Project, AppFile, Run } from './model'
 import type { PanelView } from './Panels'
 import type { DesignMode, DesignTarget } from './design'
-import { publish } from './publish'
+import { showPreview } from './publish'
 
 const Panels = lazy(() => import('./Panels').then((m) => ({ default: m.Panels })))
 export type View = 'preview' | 'compare' | PanelView | RunView
@@ -107,9 +107,7 @@ async function openTab(file: AppFile, warn: Props['warn']) {
   if (!tab) return warn('浏览器阻止了新标签页，请允许弹窗后重试。')
   tab.opener = null
   try {
-    const url = new URL('./view.html', location.href)
-    url.hash = await publish(file.html)
-    tab.location.replace(url.href)
+    await showPreview(tab, file.html)
   } catch (err) {
     tab.close()
     warn(err instanceof Error ? err.message : '打开预览失败')

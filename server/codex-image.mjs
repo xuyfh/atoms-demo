@@ -110,7 +110,7 @@ function extensionPrompt(style, side) {
 
 async function expand(bytes, budget, signal, { style, stage }, request) {
   const { panoramaPlan } = await import('./panorama.mjs')
-  const { encodeRaster } = await import('./image-encoder.mjs')
+  const { encodePanorama } = await import('./image-encoder.mjs')
   const plan = await panoramaPlan(bytes)
   signal.throwIfAborted()
   const sides = await Promise.allSettled(
@@ -123,7 +123,7 @@ async function expand(bytes, budget, signal, { style, stage }, request) {
   return stage('compose', async () => {
     const source = await plan.compose(sides[0].value, sides[1].value)
     signal.throwIfAborted()
-    return encodeRaster(source, budget)
+    return encodePanorama(source, budget)
   })
 }
 

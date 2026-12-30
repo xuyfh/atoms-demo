@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Preview } from './Preview'
-import { publicationHtml } from './publish'
+import { viewerContent } from './publish'
 import './view.css'
 
-type Page = { html: string; id: string }
+type Page = { html: string; id: string; local: boolean }
 
 function Viewer() {
   const [page, setPage] = useState<Page>()
@@ -13,12 +13,13 @@ function Viewer() {
   useEffect(() => {
     const fragment = location.hash.slice(1)
     async function load() {
-      const html = await publicationHtml(fragment)
+      const { html, local } = await viewerContent(fragment)
       // Derive the visitor's storage namespace from the content, never a supplied file ID.
       const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(html))
       const id =
-        'shared:' + Array.from(new Uint8Array(digest), (n) => n.toString(16).padStart(2, '0')).join('')
-      setPage({ html, id })
+        (local ? 'preview:' : 'shared:') +
+        Array.from(new Uint8Array(digest), (n) => n.toString(16).padStart(2, '0')).join('')
+      setPage({ html, id, local })
     }
     load().catch((err) => fail(err instanceof Error ? err.message : '无法打开作品，请重新获取链接。'))
     const reload = () => location.reload()
@@ -32,8 +33,8 @@ function Viewer() {
           <img src="./mark.svg" alt="" />
           Forma
         </a>
-        <span>用户分享的作品</span>
-        <small>数据仅保存在此浏览器</small>
+        <span>{page?.local ? '本机预览' : '用户分享的作品'}</span>
+        <small>{page?.local ? '此地址仅供本机临时预览' : '数据仅保存在此浏览器'}</small>
       </nav>
       {warning && <aside role="alert">{warning}</aside>}
       {page ? (

@@ -1,6 +1,6 @@
 import { Script } from 'node:vm'
 
-export const MAX_HTML = 256 * 1024
+export { MAX_HTML, PAGE_LIMIT_LABEL } from '../src/limits.mjs'
 
 // Shared quality checks for generated single-file pages. The browser sandbox
 // remains responsible for isolation. These checks do not sanitize HTML.

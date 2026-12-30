@@ -1,3 +1,5 @@
+import { PAGE_LIMIT_LABEL } from './limits.mjs'
+
 // Shared by direct requests, the server model and the file produced by the local CLI.
 export function buildPrompt(variant) {
   const direction =
@@ -13,5 +15,5 @@ export function buildPrompt(variant) {
 所有可见按钮和表单都要有实际功能与明确反馈。对输入做校验，用 textContent 呈现用户输入。用 localStorage.getItem 和 localStorage.setItem 读取和保存数据，用 try/catch 处理损坏数据和存储异常，失败时保留当前操作并如实提示。
 交付前逐项核对事件绑定、数据更新、界面反馈和刷新恢复能否衔接。检查空数据、无效输入、重复操作和窄屏边界，发现问题先修复再复核。不要虚构联网能力或测试结果。
 只使用原生 HTML、内联 CSS 和普通内联 JavaScript。禁止框架、模块、外部资源、字体下载、网络请求、外链、导航、表单跳转、新窗口、权限请求、iframe、访问父窗口、消息传递和 eval。
-只输出完整的单文件 HTML，代码紧凑，最多 256 KiB。从 <!doctype html> 紧接 <html> 开始，以 </html> 结束，显式包含成对的 <head>、<title>、<body>、<script> 标签。不要 Markdown、解释或进度文字。`
+只输出完整的单文件 HTML，代码紧凑，最多 ${PAGE_LIMIT_LABEL}。从 <!doctype html> 紧接 <html> 开始，以 </html> 结束，显式包含成对的 <head>、<title>、<body>、<script> 标签。不要 Markdown、解释或进度文字。`
 }

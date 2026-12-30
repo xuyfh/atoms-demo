@@ -1,5 +1,6 @@
 import { check } from './sandbox'
 import { buildPrompt } from './buildPrompt.mjs'
+import { MAX_HTML, PAGE_LIMIT_LABEL } from './limits.mjs'
 import type { Actor } from './team'
 import { readGeneration, startStep, type Report } from './runs'
 import {
@@ -237,8 +238,9 @@ async function remote(
   const raw = direct ? result?.choices?.[0]?.message?.content : result?.html
   const html =
     typeof raw === 'string' ? raw.match(/(?:<!doctype html>\s*)?<html[\s\S]*?<\/html>/i)?.[0] : undefined
-  if (!html || !/<script[\s>]/i.test(html) || new Blob([html]).size > 262144)
-    throw Error('返回的网页不完整、没有交互脚本或过大，请简化需求后重试。')
+  if (!html || !/<script[\s>]/i.test(html)) throw Error('返回的网页不完整或没有交互脚本，请重试。')
+  if (html.length > MAX_HTML || new Blob([html]).size > MAX_HTML)
+    throw Error('网页超过 ' + PAGE_LIMIT_LABEL + '，请减少素材后重试。')
   // Parse titles in an inert template. Detached HTML documents can still fetch subresources.
   const template = document.createElement('template')
   template.innerHTML = html

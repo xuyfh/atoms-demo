@@ -21,6 +21,7 @@ import {
 } from 'lucide-react'
 import { ArtworkDialog, Dialog } from './Dialogs'
 import { hasBoxPair, layerIndex } from './layers'
+import { imageFormat } from './inline-image.mjs'
 import { current as currentFile, type AppFile, type GeneratedImage, type Project } from './model'
 import { Timeline } from './Timeline'
 import './panels.css'
@@ -37,7 +38,12 @@ type Props = {
   busy?: boolean
 }
 const time = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' })
-const size = (html: string) => (new Blob([html]).size / 1024).toFixed(1) + ' KB'
+function size(html: string) {
+  const bytes = new Blob([html]).size
+  return bytes >= 1024 * 1024
+    ? (bytes / (1024 * 1024)).toFixed(2) + ' MiB'
+    : (bytes / 1024).toFixed(1) + ' KiB'
+}
 
 function Overview({ project, file, share, showHistory, busy }: Props) {
   const revision = project.versions[project.active]
@@ -219,7 +225,16 @@ async function readAssets(html: string) {
 }
 
 // SVG is displayed only in image mode. Export pixels so downloaded files cannot run scripts.
-async function downloadImage({ src, name }: Asset) {
+async function downloadImage({ src, name }: Asset, generated?: GeneratedImage) {
+  const link = document.createElement('a')
+  link.download = (generated?.name ?? name).replace(/[\\/:*?"<>|]/g, '-').slice(0, 80) + '.png'
+  if (generated && imageFormat(src) === 'png') {
+    // A generated PNG already is the full-resolution export. Drawing it to
+    // canvas would alter the encoded bytes and could downsample large scenes.
+    link.href = src
+    link.click()
+    return
+  }
   const image = new Image()
   image.src = src
   await image.decode()
@@ -232,9 +247,7 @@ async function downloadImage({ src, name }: Asset) {
   ctx.drawImage(image, 0, 0, canvas.width, canvas.height)
   const png = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve))
   if (!png) throw Error()
-  const link = document.createElement('a')
   link.href = URL.createObjectURL(png)
-  link.download = name.replace(/[\\/:*?"<>|]/g, '-').slice(0, 80) + '.png'
   link.click()
   setTimeout(() => URL.revokeObjectURL(link.href), 1000)
 }
@@ -343,9 +356,7 @@ export function Assets({
   )
   const current = selected && visible?.includes(selected) ? selected : undefined
   const download = (asset: Asset) =>
-    downloadImage({ ...asset, name: layers.get(asset.src)?.name ?? asset.name }).catch(() =>
-      warn('这张图片无法导出。'),
-    )
+    downloadImage(asset, layers.get(asset.src)).catch(() => warn('这张图片无法导出。'))
   return (
     <>
       <div className="asset-toolbar">

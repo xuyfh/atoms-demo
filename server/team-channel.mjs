@@ -130,7 +130,7 @@ export async function openChannel(root, handle) {
     conn.on('data', function receive(data) {
       packet += data
       if (packet.length > 2 * MAX_HTML * 6 + 65536) return conn.destroy()
-      if (!packet.includes('\n')) return
+      if (!data.includes('\n')) return
       conn.off('data', receive)
       // A complete request may wait behind a generation. The image worker has
       // its own deadline and is cancelled with the parent team.

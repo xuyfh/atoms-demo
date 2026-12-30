@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import {
   Check,
@@ -21,6 +21,7 @@ import {
 import { providers, type Service } from './engine'
 import type { Project, Revision, Mode, GeneratedImage } from './model'
 import { teamUsage } from './team'
+import { imageFormat } from './inline-image.mjs'
 
 export function Dialog({
   title,
@@ -62,12 +63,24 @@ export function Dialog({
   )
 }
 
+function artworkInfo(image: GeneratedImage) {
+  const format = image.src && imageFormat(image.src)
+  const label = format === 'png' ? 'PNG' : format === 'webp' ? 'WebP' : ''
+  return { format, text: image.width + ' × ' + image.height + (label ? ' · ' + label : '') }
+}
+
+// During playback only the clock changes, not the full-resolution source.
+export const ArtworkSize = memo(function ArtworkSize({ image }: { image: GeneratedImage }) {
+  return <span>{artworkInfo(image).text}</span>
+})
+
 export function ArtworkDialog({ image, onClose }: { image: GeneratedImage; onClose: () => void }) {
   const original = useRef<HTMLImageElement>(null)
   const [cell, select] = useState<{ index: number; src: string }>()
   const [ready, setReady] = useState(false)
   const [error, setError] = useState('')
   const { columns = 0, rows = 0, width = 0, height = 0 } = image
+  const { format, text } = useMemo(() => artworkInfo(image), [image])
   const count = columns * rows
   const size = count ? width / columns : 0
 
@@ -159,14 +172,10 @@ export function ArtworkDialog({ image, onClose }: { image: GeneratedImage; onClo
         </p>
       )}
       <footer>
-        <span>
-          {cell
-            ? '第 ' + (cell.index + 1) + ' 格 · ' + size + ' × ' + size + ' · PNG'
-            : width + ' × ' + height + ' · WebP'}
-        </span>
+        <span>{cell ? '第 ' + (cell.index + 1) + ' 格 · ' + size + ' × ' + size + ' · PNG' : text}</span>
         <a
-          href={cell?.src ?? image.src}
-          download={image.id + (cell ? '-' + (cell.index + 1) + '.png' : '.webp')}
+          href={cell?.src ?? (format ? image.src : undefined)}
+          download={image.id + (cell ? '-' + (cell.index + 1) + '.png' : '.' + format)}
         >
           <Download />
           {cell ? '下载单格' : '下载图片'}

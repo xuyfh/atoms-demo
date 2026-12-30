@@ -51,7 +51,7 @@ export async function runCodex(cwd, prompt, signal, events, mode) {
       signal.throwIfAborted()
       const lines = (buffer + chunk).split('\n')
       buffer = lines.pop()
-      // An edit may contain both old and new 256 KiB pages, escaped as JSON.
+      // Model events carry compact image handles and previews, never full panorama bytes.
       if (buffer.length > 4 * 1024 * 1024) throw Error('Codex 事件超出限制')
       for (const line of lines) if (line.trim()) events.accept(JSON.parse(line))
     }

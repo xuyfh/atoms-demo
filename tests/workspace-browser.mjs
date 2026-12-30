@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
+import { readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { chromium } from 'playwright'
 import sharp from 'sharp'
@@ -389,11 +390,14 @@ try {
     { ...layers[1], id: 'image-3', layer: 'lids', name: '独立盒盖' },
     { ...layers[2], id: 'image-4' },
   ]
-  const panorama = await sharp({ create: { width: 960, height: 270, channels: 3, background: '#1d3855' } })
-    .webp()
+  // Keep the fixture generated in memory. Uncompressed PNG exercises a real
+  // multi-megabyte layer, draft and result delivered across many HTTP reads.
+  const panorama = await sharp({ create: { width: 2560, height: 720, channels: 3, background: '#1d3855' } })
+    .png({ compressionLevel: 0 })
     .toBuffer()
+  assert.ok(panorama.length > 5 * 1024 * 1024)
   const pieces = [
-    { src: 'data:image/webp;base64,' + panorama.toString('base64'), width: 960, height: 270 },
+    { src: 'data:image/png;base64,' + panorama.toString('base64'), width: 2560, height: 720 },
     props,
     await paint(8, '#34a453ff'),
     prizes,
@@ -417,9 +421,15 @@ try {
       await el.decode()
       return [el.naturalWidth, el.naturalHeight, getComputedStyle(el).objectFit]
     })
-    assert.deepEqual(details, [960, 270, 'contain'])
+    assert.deepEqual(details, [2560, 720, 'contain'])
+  }
+  async function originalPng(trigger, filename) {
+    const [file] = await Promise.all([page.waitForEvent('download'), trigger.click()])
+    assert.equal(file.suggestedFilename(), filename)
+    assert.ok(panorama.equals(await readFile(await file.path())))
   }
   await checkPanorama(timeline.locator('[data-layer=background] summary img'))
+  await gallery.getByText('2560 × 720 · PNG').waitFor()
   async function checkPair(panel) {
     assert.ok(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth))
     await checkPanorama(panel.locator('[data-layer=background] img'))
@@ -445,6 +455,8 @@ try {
   await gallery.getByRole('button', { name: '查看大图 · 场景背景' }).click()
   const full = page.getByRole('dialog', { name: '场景背景' })
   await checkPanorama(full.getByRole('img', { name: '场景背景' }))
+  await full.getByText('2560 × 720 · PNG').waitFor()
+  await originalPng(full.getByRole('link', { name: '下载图片' }), 'image-1.png')
   assert.ok(await full.evaluate((el) => el.scrollWidth <= el.clientWidth))
   await page.keyboard.press('Escape')
   for (const i of [1, 2]) {
@@ -467,13 +479,29 @@ try {
   await page.setViewportSize({ width: 1440, height: 860 })
   // The generated source can reference the layers in a different order.
   const fourImages = [3, 2, 1, 0].map((i) => '<img hidden alt="" src="' + pieces[i].src + '">').join('')
-  split.end(handoff() + review() + result(html('分离盒盖').replace('<body>', '<body>' + fourImages)))
+  const fullPage = html('分离盒盖').replace('<body>', '<body>' + fourImages)
+  if ((await follow.getAttribute('aria-checked')) === 'false') await follow.click()
+  split.write(handoff() + frame({ type: 'draft', html: fullPage }))
+  await view('preview')
+  await preview.getByRole('heading', { name: '分离盒盖' }).waitFor()
+  assert.equal(
+    await preview
+      .locator('img')
+      .last()
+      .evaluate(async (el) => {
+        await el.decode()
+        return el.naturalWidth
+      }),
+    2560,
+  )
+  split.end(review() + result(fullPage))
   await ready.waitFor()
   await button('稍后').click()
   await page.reload()
   await button('素材').click()
   await assets.locator('.asset-inspect').nth(3).waitFor()
   await checkPair(assets)
+  await originalPng(assets.getByRole('button', { name: '下载 场景背景 为 PNG' }), '场景背景.png')
   await page.setViewportSize({ width: 320, height: 568 })
   await button('作品').click()
   await checkPair(assets)
@@ -490,7 +518,7 @@ try {
   await page.setViewportSize({ width: 1440, height: 860 })
   await page.getByLabel('搜索素材').fill('盒盖')
   assert.equal(await assets.locator('.asset-card').count(), 1)
-  console.log('PASS · 32∶9 全景在预览和素材中完整显示，盒盖与盒身上下对应，分别下载透明单格')
+  console.log('PASS · 高清全景跨帧传输、草稿和持久化，下载 PNG 与原图逐字节一致，盒盖与盒身分别下载透明单格')
 
   const first = await start()
   first.write(plan() + begin())
@@ -559,6 +587,8 @@ try {
 
   for (const malformed of [
     drawing({ image: { ...image, src: 'https://invalid.invalid/asset.webp', width: 8, height: 6 } }),
+    layerStep(0, 'done', { width: 8, height: 6, src: 'data:image/png;base64,AA==http://invalid.invalid/' }),
+    layerStep(0, 'done', { width: 8, height: 6, src: 'data:image/svg+xml;base64,YWJj' }),
     layerStep(1, 'done', { ...props, width: 23 }),
     layerStep(2, 'done', { ...prizes, rows: 1 }),
     layerStep(0, 'running', { columns: 2, rows: 1 }),

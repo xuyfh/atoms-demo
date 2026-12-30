@@ -21,7 +21,7 @@ import {
 import { Menu } from './Menu'
 import { Preview } from './Preview'
 import { MemberFace } from './TeamFaces'
-import { Artwork } from './Dialogs'
+import { Artwork, ArtworkSize } from './Dialogs'
 import { hasBoxPair } from './layers'
 import {
   imageLayers,
@@ -291,11 +291,7 @@ function GeneratedArt({ steps, pause, relative }: { steps: Step[]; pause: () => 
               )}
               <figcaption>
                 {!image?.layer && <strong>{image?.name ?? step.title}</strong>}
-                {image?.src && (
-                  <span>
-                    {image.width} × {image.height} · WebP
-                  </span>
-                )}
+                {image?.src && <ArtworkSize image={image} />}
                 <span className="artwork-time">
                   <Clock3 />
                   <TaskTime step={step} relative={relative} />

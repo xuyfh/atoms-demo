@@ -62,12 +62,14 @@ async function handle(line) {
 const packetLimit = 2 * MAX_HTML * 6 + 65536
 let pending = ''
 for await (const chunk of process.stdin.setEncoding('utf8')) {
+  let start = pending.length
   pending += chunk
   let end
-  while ((end = pending.indexOf('\n')) >= 0) {
+  while ((end = pending.indexOf('\n', start)) >= 0) {
     if (end > packetLimit) process.exit(1)
     await handle(pending.slice(0, end))
     pending = pending.slice(end + 1)
+    start = 0
   }
   if (pending.length > packetLimit) process.exit(1)
 }

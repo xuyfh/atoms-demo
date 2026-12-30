@@ -105,7 +105,7 @@ export interface Revision {
   parent?: string
   summary: string
 }
-export type GameExample = 'christmas' | 'christmas-ai' | 'layers' | 'unbox' | 'panorama'
+export type GameExample = 'christmas' | 'christmas-ai' | 'layers' | 'unbox' | 'panorama' | 'panorama-hd'
 export interface Project {
   lastAttempt?: Attempt
   example?: 'coffee' | 'team' | GameExample

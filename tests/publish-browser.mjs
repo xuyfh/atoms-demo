@@ -403,6 +403,75 @@ try {
   )
   console.log('PASS · 全景原始交付在六种视口等比居中，奖品图像、名称与存档一致')
 
+  const { tab: hd, frame: scene } = await open(visitor, '#sample=1.panorama-hd-1', '圣诞奇遇夜')
+  const size = await scene.locator('#scene').evaluate(async (image) => {
+    await image.decode()
+    return [image.naturalWidth, image.naturalHeight, image.src.startsWith('data:image/png;base64,')]
+  })
+  assert.deepEqual(size, [3040, 855, true])
+  const hdPrizes = ['围巾小熊', '雪人水晶球', '驯鹿金铃', '糖霜姜饼屋', '圣诞小火车', '星帽小企鹅']
+  const checkBounds = () =>
+    scene.locator('main').evaluate((main) => {
+      const root = document.documentElement
+      return (
+        root.scrollWidth === root.clientWidth &&
+        root.clientWidth === innerWidth &&
+        [...main.querySelectorAll('#row button')].every((g) => {
+          const rect = g.getBoundingClientRect(),
+            shadow = getComputedStyle(g, '::before')
+          return (
+            rect.left >= 0 &&
+            rect.right <= innerWidth &&
+            rect.top >= 0 &&
+            rect.bottom <= innerHeight &&
+            parseFloat(shadow.left) >= 0 &&
+            parseFloat(shadow.right) >= 0
+          )
+        })
+      )
+    })
+  for (const [index, [width, height]] of [
+    [320, 568],
+    [375, 740],
+    [390, 844],
+    [568, 320],
+    [1920, 540],
+    [3440, 1440],
+  ].entries()) {
+    await hd.setViewportSize({ width, height })
+    await scene
+      .locator('main')
+      .evaluate(() => new Promise((resolve) => requestAnimationFrame(() => resolve())))
+    assert.ok(await checkBounds())
+    const gift = scene.locator('#row button').nth(index % 3)
+    const tile = await gift.evaluate((button, i) => {
+      const original = Math.random
+      Math.random = () => {
+        Math.random = original
+        return (i + 0.5) / 6
+      }
+      button.click()
+      return button.querySelector('.loot').style.backgroundPosition
+    }, index)
+    assert.equal(tile, (index % 3) * 50 + '% ' + Math.floor(index / 3) * 100 + '%')
+    await scene.locator('.pick .spark').first().waitFor({ state: 'attached' })
+    assert.equal(await scene.locator('#row button:disabled').count(), 3)
+    assert.ok(await checkBounds())
+    await scene.locator('#again').waitFor()
+    assert.equal(await scene.locator('#win h2').textContent(), hdPrizes[index])
+    assert.equal(await scene.locator('#win span').evaluate((s) => s.style.backgroundPosition), tile)
+    await scene.locator('#again').press('Enter')
+    await scene.locator('#row button:enabled:focus').waitFor()
+    assert.ok(await checkBounds())
+  }
+  await hd.reload()
+  await scene.locator('#log').press('Enter')
+  assert.deepEqual(
+    await scene.locator('#list div').evaluateAll((rows) => rows.map((r) => r.childNodes[1].textContent)),
+    hdPrizes.toReversed(),
+  )
+  console.log('PASS · 高清 PNG 原尺寸、手机礼盒阴影和开盖边界、六种奖品与刷新记录')
+
   const bad = await visitor.newPage()
   await bad.goto(localView + '#app=1.broken')
   await bad.getByRole('alert').getByText('无法打开作品').waitFor()

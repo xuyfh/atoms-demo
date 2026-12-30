@@ -1,3 +1,4 @@
+import { MAX_HTML } from '../src/limits.mjs'
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -627,6 +628,10 @@ test('a split scene expands its own centre in parallel, exposing only the finish
   const image = done.find((s) => s.image?.layer === 'background')
   assert.deepEqual([image.image.width, image.image.height], [320, 90])
   assert.match(image.detail, /32∶9/)
+  assert.match(image.image.src, /^data:image\/png;base64,/)
+  const preview = reply.content.find((c) => c.type === 'image')
+  assert.equal(preview.mimeType, 'image/webp')
+  assert.ok(!JSON.stringify(reply).includes(image.image.src.split(',')[1]))
   assert.deepEqual(
     done.filter((s) => s.kind === 'tool').map((s) => s.title),
     ['向左扩图', '向右扩图', '合成全景背景'],
@@ -700,7 +705,7 @@ test('scene generation binds out-of-order completions to their original layer an
     sceneLayers.map((key) => pixels[key].src.split(',')[1]),
   )
   assert.ok(calls.every(({ prompt, budget }) => prompt.includes(scene.style) && budget > 0))
-  assert.ok(calls.reduce((sum, job) => sum + job.budget, 0) < 256 * 1024)
+  assert.ok(calls.reduce((sum, job) => sum + job.budget, 0) < MAX_HTML)
   const events = steps.filter((s) => s.kind === 'image')
   assert.equal(events.length, 6)
   const running = events.filter((s) => s.status === 'running')
@@ -765,7 +770,7 @@ test('separate lids keep their box order across four parallel renders, review an
     separateLayers,
   )
   assert.ok(calls.every(({ prompt, budget }) => prompt.includes(separate.style) && budget > 0))
-  assert.ok(calls.reduce((sum, job) => sum + job.budget, 0) < 256 * 1024)
+  assert.ok(calls.reduce((sum, job) => sum + job.budget, 0) < MAX_HTML)
   const [, boxes, lids] = calls
   assert.notEqual(boxes.prompt, lids.prompt)
   for (const { spec, prompt } of [boxes, lids]) {

@@ -1,12 +1,20 @@
+import { MAX_HTML, PAGE_LIMIT_LABEL } from './limits.mjs'
+
 // #app=1.<unpadded base64url(gzip(UTF-8 HTML))>. Anyone with this link can
 // recover the source. Never pass project data or user storage to this codec.
 const prefix = 'app=1.'
-const maxPage = 256 * 1024
-// Allow gzip framing and block overhead even for incompressible input.
-const maxPayload = Math.ceil(((maxPage + 4096) * 4) / 3)
+// Chrome aborts navigation above 2 MiB, counting the entire serialized URL.
+// Account for the viewer's origin/path at publication time, before base64.
+const maxPayload = 2 * 1024 * 1024 - 1 - prefix.length
 const invalid = '作品链接已损坏或不完整，请重新复制完整链接。'
-const oversized = '网页源码超过 256 KiB，请精简后再发布。'
+const oversized = '网页源码超过 ' + PAGE_LIMIT_LABEL + '，请精简后再发布。'
 const unsupported = '当前浏览器不支持网页快照，请使用新版浏览器。'
+
+export class LinkTooLong extends Error {
+  constructor() {
+    super('压缩后的作品链接仍超过浏览器可打开的长度，请导出 HTML 文件分享。')
+  }
+}
 
 function base64url(bytes: Uint8Array) {
   let binary = ''
@@ -16,22 +24,34 @@ function base64url(bytes: Uint8Array) {
   return btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')
 }
 
-export async function encodePage(html: string): Promise<string> {
+export async function encodePage(html: string, viewerLength = 0): Promise<string> {
   if (typeof html !== 'string' || !html.trim()) throw Error('请先生成网页再发布。')
-  if (html.length > maxPage) throw Error(oversized)
+  if (html.length > MAX_HTML) throw Error(oversized)
   const bytes = new TextEncoder().encode(html)
-  if (bytes.length > maxPage) throw Error(oversized)
+  if (bytes.length > MAX_HTML) throw Error(oversized)
   // TextEncoder would silently replace an unpaired surrogate.
   if (new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes) !== html)
     throw Error('网页源码包含无效字符，请修正后再发布。')
   if (typeof CompressionStream === 'undefined') throw Error(unsupported)
+  const maxGzip = Math.floor(((maxPayload - viewerLength) * 3) / 4)
+  const reader = new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip')).getReader()
   try {
-    const stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip'))
-    const payload = base64url(new Uint8Array(await new Response(stream).arrayBuffer()))
-    if (payload.length > maxPayload) throw Error()
-    return prefix + payload
-  } catch {
+    const chunks: Uint8Array<ArrayBuffer>[] = []
+    let size = 0
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      size += value.length
+      if (size > maxGzip) throw new LinkTooLong()
+      chunks.push(value)
+    }
+    return prefix + base64url(new Uint8Array(await new Blob(chunks).arrayBuffer()))
+  } catch (err) {
+    if (err instanceof LinkTooLong) throw err
     throw Error('网页压缩失败，请重试或导出 HTML。')
+  } finally {
+    await reader.cancel().catch(() => {})
+    reader.releaseLock()
   }
 }
 
@@ -39,7 +59,7 @@ async function inflate(bytes: Uint8Array<ArrayBuffer>) {
   // Reject impossible sizes before inflating. ISIZE is untrusted, so also
   // enforce the limit on actual output and read to EOF for gzip CRC checks.
   const size = new DataView(bytes.buffer).getUint32(bytes.length - 4, true)
-  if (size === 0 || size > maxPage) throw Error()
+  if (size === 0 || size > MAX_HTML) throw Error()
   const output = new Uint8Array(size)
   let offset = 0
   const source = new ReadableStream<Uint8Array<ArrayBuffer>>({
@@ -81,7 +101,8 @@ export async function decodePage(fragment: string): Promise<string> {
   if (typeof DecompressionStream === 'undefined') throw Error(unsupported)
   try {
     const binary = atob(payload.replaceAll('-', '+').replaceAll('_', '/'))
-    const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0))
+    const bytes = new Uint8Array(binary.length)
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
     if (base64url(bytes) !== payload) throw Error()
     const html = await inflate(bytes)
     if (!html.trim()) throw Error()

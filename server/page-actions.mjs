@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process'
 import { constants } from 'node:fs'
 import { open, rename, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
-import { inlineScripts, MAX_HTML, pageIssue } from './html.mjs'
+import { inlineScripts, MAX_HTML, PAGE_LIMIT_LABEL, pageIssue } from './html.mjs'
 import { collectImages, compactPage, materializePage } from './page-art.mjs'
 
 export function applyEdits(source, response) {
@@ -65,7 +65,9 @@ export const tools = [
   ],
   [
     'write_page',
-    '用完整单文件 HTML 写入临时项目的 index.html。图片占位符只能用作 img 的完整 src 值，内联后总计最多 256 KiB。',
+    '用完整单文件 HTML 写入临时项目的 index.html。图片占位符只能用作 img 的完整 src 值，内联后总计最多 ' +
+      PAGE_LIMIT_LABEL +
+      '。',
     object({ html: { ...string, minLength: 1 } }),
     false,
   ],
@@ -183,7 +185,7 @@ export async function callPage(root, { name, arguments: args = {} } = {}, onVeri
     return result('已通过脚本语法和网页交付检查。')
   }
   // Team sessions supply their own registry. In solo mode, bind any imported
-  // WebP sources on the first read/edit, after the normal safe file read.
+  // PNG or WebP sources on the first read/edit, after the normal safe file read.
   // Rebuilding on subsequent reads would make an edit change the handle IDs.
   if (!onVerified && images?.size === 0) {
     for (const [id, src] of collectImages(source)) images.set(id, src)

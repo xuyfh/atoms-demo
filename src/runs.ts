@@ -10,6 +10,8 @@ import {
   uid,
 } from './model'
 import { isActor } from './team'
+import { MAX_HTML } from './limits.mjs'
+import { imageFormat } from './inline-image.mjs'
 
 export type Report = (step: Step) => void
 const invalid = '执行记录不完整，请重试。'
@@ -36,7 +38,7 @@ function parseTasks(input: unknown): TeamTask[] {
   return tasks
 }
 
-// Only generated WebP data can appear in the studio itself. Never load a URL
+// Only generated PNG and WebP data can appear in the studio itself. Never load a URL
 // supplied by a worker or keep finished artwork on an unfinished event.
 function parseImage(raw: unknown, status: Step['status']): GeneratedImage | undefined {
   if (status !== 'done' && raw === undefined) return
@@ -70,8 +72,8 @@ function parseImage(raw: unknown, status: Step['status']): GeneratedImage | unde
   }
   if (
     typeof src !== 'string' ||
-    src.length > 256 * 1024 ||
-    !/^data:image\/webp;base64,[A-Za-z0-9+/]+={0,2}$/.test(src) ||
+    src.length > MAX_HTML ||
+    !imageFormat(src) ||
     !width ||
     !Number.isSafeInteger(width) ||
     width < 1 ||
@@ -126,18 +128,41 @@ function parseStep(raw: unknown): Step {
   }
 }
 
+// Each UTF-8 byte may require up to six JSON characters. Leave room for
+// metadata and bound each frame, including those arriving in a single chunk.
+const maxFrame = 6 * MAX_HTML + 65536
+
+function validPage(html: unknown): html is string {
+  return (
+    typeof html === 'string' &&
+    html.length > 0 &&
+    html.length <= MAX_HTML &&
+    new Blob([html]).size <= MAX_HTML
+  )
+}
+
 export async function readGeneration(response: Response, report: Report, draft?: (html: string) => void) {
   if (!response.body) throw Error(invalid)
   const reader = response.body.pipeThrough(new TextDecoderStream('utf-8', { fatal: true })).getReader()
-  let buffer = ''
+  const parts: string[] = []
+  let length = 0
   try {
     for (;;) {
-      const { value, done } = await reader.read()
-      const lines = (buffer + (value ?? '')).split('\n')
-      buffer = done ? '' : lines.pop()!
-      // A serialized 256 KiB HTML file can expand to six times its input length.
-      if (buffer.length > 2 * 1024 * 1024) throw Error(invalid)
-      for (const line of lines) {
+      // Scan each chunk once. A multi-megabyte image may span hundreds of
+      // network reads; concatenate only when this frame is complete.
+      const { value = '', done } = await reader.read()
+      let start = 0
+      while (start < value.length || (done && length)) {
+        const end = value.indexOf('\n', start)
+        const part = value.slice(start, end < 0 ? value.length : end)
+        length += part.length
+        if (length > maxFrame) throw Error(invalid)
+        if (part) parts.push(part)
+        if (end < 0 && !done) break
+        start = end + 1
+        const line = parts.join('')
+        parts.length = 0
+        length = 0
         if (!line.trim()) continue
         let event
         try {
@@ -146,19 +171,9 @@ export async function readGeneration(response: Response, report: Report, draft?:
           throw Error(invalid)
         }
         if (event?.type === 'step') report(parseStep(event.step))
-        else if (
-          event?.type === 'draft' &&
-          typeof event.html === 'string' &&
-          event.html &&
-          new Blob([event.html]).size <= 262144
-        )
-          draft?.(event.html)
+        else if (event?.type === 'draft' && validPage(event.html)) draft?.(event.html)
         else if (event?.type === 'error' && typeof event.error === 'string') throw Error(event.error)
-        else if (
-          event?.type === 'result' &&
-          typeof event.html === 'string' &&
-          typeof event.model === 'string'
-        )
+        else if (event?.type === 'result' && validPage(event.html) && typeof event.model === 'string')
           return { html: event.html as string, model: event.model as string }
         else throw Error(invalid)
       }
