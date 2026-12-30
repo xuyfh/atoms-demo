@@ -1,5 +1,12 @@
 import { check } from './sandbox'
-import { connectDesk, deskModel, generateDesk, type DeskRequest, type GuestAccess } from './desk-client'
+import {
+  connectDesk,
+  deskModel,
+  deskTeamModel,
+  generateDesk,
+  type DeskRequest,
+  type GuestAccess,
+} from './desk-client'
 import { buildPrompt } from './buildPrompt.mjs'
 import { MAX_HTML, PAGE_LIMIT_LABEL } from './limits.mjs'
 import type { Actor } from './team'
@@ -172,7 +179,7 @@ export type Capabilities = {
 export const offline: Capabilities = { models: [], codex: false, team: false }
 async function deskCapabilities(token?: string): Promise<Capabilities> {
   const result = await connectDesk(token)
-  return { ...offline, ...result, models: result.guest ? [deskModel] : [] }
+  return { ...offline, ...result, team: !!result.guest?.team, models: result.guest ? [deskModel] : [] }
 }
 export async function config(): Promise<Capabilities> {
   const token = new URLSearchParams(location.hash.slice(1)).get('desk')
@@ -211,7 +218,12 @@ async function remote(
   const guest = service.mode === 'cloud' ? service.guest : undefined
   if (guest) {
     const page = await generateDesk(guest.request, variant, guest.onRemaining, signal, report)
-    return { ...remoteFile(page, variant, prompt, deskModel, true), desk: true }
+    const team = guest.request.team
+    return {
+      ...remoteFile(page, variant, prompt, team ? deskTeamModel : deskModel, true),
+      desk: true,
+      ...(team ? { deskTeam: true as const } : {}),
+    }
   }
   const model = variant === 'B' && service.b.trim() ? service.b.trim() : service.a.trim()
   const source = previous?.html

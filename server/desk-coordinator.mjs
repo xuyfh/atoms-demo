@@ -1,3 +1,6 @@
+import { createHash } from 'node:crypto'
+import { PART_BYTES, TEAM_JOB_MS } from '../src/desk-protocol.mjs'
+import { MAX_HTML } from '../src/limits.mjs'
 const idleDelay = 8000
 const busyDelay = 2500
 const grace = 45000
@@ -66,12 +69,49 @@ export function createCoordinator({ runner, request, notify }) {
   function expire() {
     for (const [id, entry] of jobs) if (Date.now() >= entry.until) forget(id)
   }
+  // Upload bounded batches, checkpointing each batch after acknowledgement.
+  // An interrupted transfer can repeat the same bytes without running Codex again.
+  async function transfer(session, id, entry, result) {
+    if (!entry.upload) {
+      const bytes = Buffer.from(result.html, 'utf8')
+      if (!bytes.length || bytes.length > MAX_HTML) return finish(session, id, { error: 'failed' })
+      const reply = await send(session, 'progress', { id, phase: 'checking', steps: result.steps })
+      if (reply.cancelled !== false) return forget(id)
+      entry.phase = 'checking'
+      entry.upload = {
+        bytes,
+        index: 0,
+        parts: Math.ceil(bytes.length / PART_BYTES),
+        digest: createHash('sha256').update(bytes).digest('hex'),
+      }
+      entry.until = Math.min(entry.deadline, Date.now() + grace)
+      return
+    }
+    const file = entry.upload
+    if (file.index === file.parts)
+      return finish(session, id, { parts: file.parts, digest: file.digest, steps: result.steps })
+    const requests = []
+    for (let index = file.index; index < Math.min(file.index + 3, file.parts); index++) {
+      const part = file.bytes.subarray(index * PART_BYTES, (index + 1) * PART_BYTES).toString('base64')
+      requests.push(send(session, 'put', { id, index, part }))
+    }
+    const results = await Promise.allSettled(requests)
+    if (results.some((r) => r.status === 'fulfilled' && r.value.cancelled === true)) return forget(id)
+    if (results.some((r) => r.status === 'rejected' || r.value.ok !== true)) throw Error(offline)
+    file.index += requests.length
+    entry.until = Math.min(entry.deadline, Date.now() + grace)
+  }
+
   async function report(session, id, entry) {
+    let changes
     if (entry.phase !== 'failed') {
       try {
         const result = runner.state(id)
+        if (entry.team && result.revision !== entry.reported)
+          changes = { steps: result.steps, revision: result.revision }
         if (active.includes(result.phase)) entry.phase = result.phase
         else if (result.phase === 'done' && typeof result.html === 'string') {
+          if (entry.team) return transfer(session, id, entry, result)
           entry.phase = 'done'
           return finish(session, id, { html: result.html })
         } else entry.phase = 'failed'
@@ -79,9 +119,15 @@ export function createCoordinator({ runner, request, notify }) {
         entry.phase = 'failed'
       }
     }
-    if (entry.phase === 'failed') return finish(session, id, { error: 'failed' })
-    const reply = await send(session, 'progress', { id, phase: entry.phase })
+    if (entry.phase === 'failed')
+      return finish(session, id, { error: 'failed', ...(changes ? { steps: changes.steps } : {}) })
+    const reply = await send(session, 'progress', {
+      id,
+      phase: entry.phase,
+      ...(changes ? { steps: changes.steps } : {}),
+    })
     if (typeof reply.cancelled !== 'boolean') throw Error(offline)
+    if (changes) entry.reported = changes.revision
     if (reply.cancelled || Date.now() >= entry.until) forget(id)
     else entry.until = Math.min(entry.deadline, Date.now() + grace)
   }
@@ -105,7 +151,8 @@ export function createCoordinator({ runner, request, notify }) {
     const entry = {
       phase: 'failed',
       variant: variant === 'B' ? 'B' : 'A',
-      deadline: started + lifetime,
+      team: job.team === true,
+      deadline: started + (job.team === true ? TEAM_JOB_MS : lifetime),
       until: started + grace,
     }
     jobs.set(id, entry)
@@ -126,7 +173,7 @@ export function createCoordinator({ runner, request, notify }) {
       // Settle both reports before allowing another cycle to touch either job.
       const results = await Promise.allSettled(Array.from(jobs, ([id, job]) => report(session, id, job)))
       if (results.some((r) => r.status === 'rejected')) throw Error(offline)
-      if (!paused && jobs.size < 2) await poll(session)
+      if (!paused && jobs.size < 2 && ![...jobs.values()].some((j) => j.upload)) await poll(session)
       if (session !== connection) return
       online = true
       error = undefined
@@ -160,7 +207,10 @@ export function createCoordinator({ runner, request, notify }) {
     }
     if (paused && !jobs.size) return
     if (!ready) {
-      timer = setTimeout(() => schedule(true), jobs.size ? busyDelay : idleDelay)
+      timer = setTimeout(
+        () => schedule(true),
+        online && [...jobs.values()].some((j) => j.upload) ? 120 : jobs.size ? busyDelay : idleDelay,
+      )
       return
     }
     running = cycle(connection).finally(() => {
@@ -178,7 +228,7 @@ export function createCoordinator({ runner, request, notify }) {
     schedule(true)
   }
 
-  async function control(action) {
+  async function control(action, trial = false) {
     if (closed || controlling || !['invite', 'pause', 'resume', 'revoke'].includes(action))
       throw Error('暂时不能执行该操作。')
     controlling = true
@@ -198,7 +248,7 @@ export function createCoordinator({ runner, request, notify }) {
         wake = true
         return { ok: true }
       }
-      const result = await send(session, action)
+      const result = await send(session, action, action === 'invite' && trial ? { trial: true } : {})
       online = true
       error = undefined
       if (action === 'invite') {

@@ -15,7 +15,7 @@ function fakeCodex() {
   const { join, dirname } = require('node:path')
   const args = process.argv.slice(2)
   const stdin = JSON.parse(readFileSync(0, 'utf8'))
-  const scenario = readFileSync(join(__dirname, 'scenario'), 'utf8')
+  const scenario = JSON.parse(readFileSync(join(__dirname, 'scenario'), 'utf8'))
   const schemaPath = args[args.indexOf('--output-schema') + 1]
   const record = {
     args,
@@ -42,7 +42,7 @@ function fakeCodex() {
   if (scenario === 'tool') item('mcp_tool_call', 'untrusted')
   if (scenario === 'broken') console.log('unexpected private text')
   if (scenario === 'exit') process.exitCode = 1
-  const result = { html: page }
+  const result = typeof scenario === 'string' ? { html: page } : scenario.output
   if (scenario === 'large') result.html = page.replace('本地样例', '大'.repeat(22000))
   if (scenario === 'path') result.html = page.replace('本地样例', '/Users/test/secret')
   if (scenario === 'invalid') result.html = page.replace('localStorage', 'storage')
@@ -68,22 +68,52 @@ async function fixture(t) {
   )
   process.env.PATH = root + delimiter + PATH
   process.env.FORMA_DESK_TEST_SECRET = 'private'
-  const setScenario = (name) => writeFile(join(root, 'scenario'), name)
+  const setScenario = (value) => writeFile(join(root, 'scenario'), JSON.stringify(value))
   await setScenario('success')
   return { setScenario, read: async () => JSON.parse(await readFile(join(root, 'seen'), 'utf8')) }
 }
 
-test('local recipes and pages stay in JSON stdin and only validated HTML returns', async (t) => {
-  const { read } = await fixture(t)
+test('new builds require complete HTML and reject edit-only output', async (t) => {
+  const { read, setScenario } = await fixture(t)
+  const job = { prompt: deskBrief('计数器 加二', false), variant: 'A' }
+  assert.equal(await generateDeskPage(job, AbortSignal.timeout(5000)), page)
+  const { schema, stdin } = await read()
+  assert.deepEqual(stdin, { prompt: job.prompt, previous: '' })
+  assert.deepEqual(schema, {
+    type: 'object',
+    properties: { html: { type: 'string' } },
+    required: ['html'],
+    additionalProperties: false,
+  })
+  await setScenario({ output: { edits: [{ before: '本地样例', after: '新版' }] } })
+  await assert.rejects(generateDeskPage(job, AbortSignal.timeout(5000)), failure)
+})
+
+test('revisions use exact original spans and deliver only the validated merged page', async (t) => {
+  const { read, setScenario } = await fixture(t)
   const prompt = deskBrief('每次加二 保留数据', true)
-  const previous = page.replace('本地样例', '旧页面 "\n--remote https://invalid.example')
+  const title = '旧页面 "\n--remote https://invalid.example'
+  const artwork = '<p>' + '雪'.repeat(8192) + '</p>'
+  const previous = page.replace('本地样例', title + artwork).replace('"counter",2', '"counter",1')
+  const updated = "新版 $& $` $' $$"
+  await setScenario({
+    output: {
+      edits: [
+        { before: '"counter",1', after: '"counter",2' },
+        { before: title, after: updated },
+      ],
+    },
+  })
   const phases = []
   const result = await generateDeskPage(
     { prompt, previous, variant: 'B' },
     AbortSignal.timeout(5000),
     async (phase) => phases.push(phase),
   )
-  assert.equal(result, page)
+  assert.equal(
+    result,
+    page.replace('本地样例', () => updated + artwork),
+  )
   assert.deepEqual(phases, ['reading', 'writing', 'checking'])
   const { args, stdin, schema, files, mode, root, secret } = await read()
   assert.equal(secret, undefined)
@@ -93,6 +123,9 @@ test('local recipes and pages stay in JSON stdin and only validated HTML returns
   assert.deepEqual(stdin, { prompt, previous })
   assert.equal(args.at(-1), '-')
   assert.doesNotMatch(args.join(' '), /每次增加2|旧页面|invalid.example/)
+  const instructions = args.find((arg) => arg.startsWith('developer_instructions='))
+  assert.match(instructions, /edits/)
+  assert.doesNotMatch(instructions, /只输出完整的单文件 HTML|唯一字段 html/)
   for (const option of [
     '--ephemeral',
     '--ignore-user-config',
@@ -126,10 +159,57 @@ test('local recipes and pages stay in JSON stdin and only validated HTML returns
     assert.ok(disabled.includes(name))
   assert.deepEqual(schema, {
     type: 'object',
-    properties: { html: { type: 'string' } },
-    required: ['html'],
+    properties: {
+      edits: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: { before: { type: 'string' }, after: { type: 'string' } },
+          required: ['before', 'after'],
+          additionalProperties: false,
+        },
+      },
+    },
+    required: ['edits'],
     additionalProperties: false,
   })
+})
+
+test('rejects malformed, ambiguous or unsafe edits atomically', async (t) => {
+  const { read, setScenario } = await fixture(t)
+  const previous = page.replace('本地样例', '本地样例 aaa')
+  const job = { prompt: deskBrief('改为加二', true), previous, variant: 'A' }
+  const edit = { before: '本地样例', after: '新版' }
+  const cases = {
+    'HTML in place of edits': { html: page.replace('本地样例', '新版') },
+    'extra output key': { edits: [edit], private: 'message' },
+    'extra edit key': { edits: [{ ...edit, private: 'message' }] },
+    'empty array': { edits: [] },
+    'wrong edits type': { edits: edit },
+    'missing after': { edits: [{ before: '本地样例' }] },
+    'non-string after': { edits: [{ ...edit, after: 2 }] },
+    'empty anchor': { edits: [{ ...edit, before: '' }] },
+    'missing anchor': { edits: [edit, { before: 'missing', after: '内容' }] },
+    'anchor introduced by prior edit': { edits: [edit, { before: '新版', after: '改写' }] },
+    'overlapping occurrences': { edits: [{ before: 'aa', after: 'b' }] },
+    'overlapping spans': { edits: [edit, { before: '样例', after: '新示例' }] },
+    'unchanged result': { edits: [{ ...edit, after: edit.before }] },
+    'invalid script': { edits: [{ before: 'setItem', after: 'setItem(' }] },
+    'path across adjacent edits': {
+      edits: [
+        { before: '本地', after: '/Us' },
+        { before: '样例', after: 'ers/test/private' },
+      ],
+    },
+    'embedded NUL': { edits: [{ ...edit, after: 'a\0b' }] },
+    'lone surrogate': { edits: [{ ...edit, after: '\uD800' }] },
+    'merged page exceeds UTF-8 limit': { edits: [{ ...edit, after: '雪'.repeat(21840) }] },
+  }
+  for (const [name, output] of Object.entries(cases)) {
+    await setScenario({ output })
+    await assert.rejects(generateDeskPage(job, AbortSignal.timeout(5000)), failure, name)
+    await assert.rejects(access((await read()).root), { code: 'ENOENT' })
+  }
 })
 
 test('rejects tool activity, invalid responses and failed runs without exposing private output', async (t) => {
@@ -145,16 +225,12 @@ test('rejects tool activity, invalid responses and failed runs without exposing 
     'missing',
     'duplicate',
     'incomplete',
-    'unchanged',
   ]) {
     const phases = []
     await setScenario(scenario)
-    const previous = scenario === 'unchanged' ? page : ''
-    const prompt = deskBrief('计数器 加二', !!previous)
+    const prompt = deskBrief('计数器 加二', false)
     await assert.rejects(
-      generateDeskPage({ prompt, previous, variant: 'A' }, AbortSignal.timeout(5000), (phase) =>
-        phases.push(phase),
-      ),
+      generateDeskPage({ prompt, variant: 'A' }, AbortSignal.timeout(5000), (phase) => phases.push(phase)),
       failure,
     )
     await assert.rejects(access((await read()).root), { code: 'ENOENT' })

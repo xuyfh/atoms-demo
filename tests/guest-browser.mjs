@@ -1,7 +1,7 @@
 // Real browser, same-origin HTTP and application SQL. Only the desktop worker
 // and its model output are simulated. No hosted resources or Codex credits.
 import assert from 'node:assert/strict'
-import { createHmac } from 'node:crypto'
+import { createHash, createHmac } from 'node:crypto'
 import { once } from 'node:events'
 import { access, readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
@@ -9,13 +9,15 @@ import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
 import { deskApi } from '../server/desk.mjs'
+import { createDeskEvents } from '../server/desk-events.mjs'
+import { PART_BYTES } from '../src/desk-protocol.mjs'
 import { deskBrief } from '../src/desk-brief.mjs'
 import { fakeD1 } from './hosted-harness.mjs'
 
 const dist = new URL('../dist/', import.meta.url)
 await access(new URL('index.html', dist))
 const sqlite = new DatabaseSync(':memory:')
-for (const name of ['0003_guest_quota', '0004_desk']) {
+for (const name of ['0003_guest_quota', '0004_desk', '0005_desk_team', '0006_desk_trial_retry']) {
   const source = await readFile(new URL('../drizzle/' + name + '.sql', import.meta.url), 'utf8')
   for (const sql of source.split('--> statement-breakpoint')) sqlite.prepare(sql.trim()).run()
 }
@@ -81,12 +83,16 @@ async function openBrowser() {
       if (request.method() === 'GET') {
         if (pathname === '/api/config') return route.fulfill({ json: { available: false, desk: true } })
         const file = pathname === '/' ? 'index.html' : pathname.slice(1)
-        if (/^(?:index\.html|[\w-]+\.svg|assets\/[\w.-]+\.\w+)$/.test(file))
+        if (
+          /^(?:index\.html|[\w-]+\.svg|publish\/(?:video|web|game|slides)\.svg|assets\/[\w.-]+\.\w+)$/.test(
+            file,
+          )
+        )
           return route.fulfill({ path: fileURLToPath(new URL(file, dist)) })
       }
       if (
         request.method() === 'POST' &&
-        /^\/api\/desk\/(redeem|status|submit|read|ack|cancel)$/.test(pathname)
+        /^\/api\/desk\/(redeem|status|submit|read|part|ack|cancel)$/.test(pathname)
       )
         return route.continue()
     }
@@ -175,6 +181,8 @@ try {
   assert.match(await help.innerText(), /主理人的 Mac 与 Codex/)
   assert.match(await help.innerText(), /6 次/)
   assert.equal(await page.locator('input[type=password]').count(), 0)
+  assert.equal(await button('双方案').isDisabled(), true)
+  await button('切回单人模式').click()
   await button('双方案').click()
   await help.filter({ hasText: '双方案用 2 次' }).waitFor()
   await button('双方案').click()
@@ -216,6 +224,7 @@ try {
   const secondInvite = await host('invite')
   await page.goto(origin + '/?home#desk=' + secondInvite.token)
   await remote.waitFor()
+  await button('切回单人模式').click()
   await input.fill('做一个项目看板')
   await button('双方案').click()
   const [accepted] = await Promise.all([waitFor('submit'), button('发送需求').click()])
@@ -235,6 +244,140 @@ try {
   assert.equal(sqlite.prepare("SELECT count(*) AS n FROM desk_jobs WHERE phase='cancelled'").get().n, 2)
   assert.deepEqual(errors, [])
   console.log('PASS · 双方案独立提交、扣次和停止')
+
+  await page.setViewportSize({ width: 1360, height: 820 })
+  assert.equal((await host('poll')).job, null)
+  const trial = await host('invite', { trial: true })
+  await page.goto(origin + '/?home&acceptance=1#desk=' + trial.token)
+  await help.filter({ hasText: '验收专用' }).waitFor()
+  assert.match(await help.innerText(), /6 次 Codex 生图/)
+  assert.equal(await button('切回单人模式').count(), 0)
+  assert.ok(await button('双方案').isDisabled())
+  await button('指定成员').click()
+  await page.getByRole('option', { name: /Emma/ }).click()
+  await page.locator('.team-recipient').filter({ hasText: '@Emma' }).waitFor()
+
+  const png =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+  const hash = (data) => createHash('sha256').update(data).digest('hex')
+  // Split a Unicode character between parts. Whitespace and data URLs are
+  // part of the digest, so an HTML roundtrip through DOM parsing would fail.
+  function teamPage(increment) {
+    const source = pageSource(increment).replace('<body>', '<body><img src="' + png + '"><!--')
+    const start = source.indexOf('<!--') + 4
+    return (
+      source.slice(0, start) +
+      ' '.repeat(PART_BYTES - 1 - Buffer.byteLength(source.slice(0, start))) +
+      '礼物-->' +
+      source.slice(start)
+    )
+  }
+  async function teamJob(text, previous) {
+    await input.fill(text)
+    const prompt = deskBrief(text, !!previous)
+    await help.filter({ hasText: prompt }).waitFor()
+    const [submit] = await Promise.all([waitFor('submit'), button('发送需求').click()])
+    assert.equal(submit.status(), 200)
+    const { id } = await submit.json()
+    const expected = {
+      prompt,
+      team: true,
+      variant: 'A',
+      ...(previous ? { previousDigest: hash(previous) } : { recipient: 'emma' }),
+    }
+    assert.deepEqual(submit.request().postDataJSON(), expected)
+    const { job } = await host('poll')
+    assert.deepEqual(job, { id, ...expected })
+    await latest.locator('.team-turn[data-actor=mike]').first().waitFor()
+    return id
+  }
+  async function deliver(id, html, steps) {
+    const bytes = Buffer.from(html)
+    const parts = Math.ceil(bytes.length / PART_BYTES)
+    for (let index = 0; index < parts; index++) {
+      const part = bytes.subarray(index * PART_BYTES, (index + 1) * PART_BYTES).toString('base64')
+      assert.ok((await host('put', { id, index, part })).ok)
+    }
+    const [ack] = await Promise.all([
+      waitFor('ack'),
+      host('finish', { id, digest: hash(html), parts, steps }),
+    ])
+    assert.equal(ack.status(), 200)
+    assert.equal(sqlite.prepare('SELECT count(*) AS n FROM desk_parts').get().n, 0)
+    await latest.locator('.team-status[data-status=done]').waitFor()
+  }
+  const a = teamPage(1),
+    b = teamPage(2)
+  const firstId = await teamJob('做一个计数器，敏感原文不得上传')
+  const events = createDeskEvents()
+  const at = Date.now()
+  const step = (id, actor, kind, title, extra = {}) => ({
+    id,
+    actor,
+    kind,
+    title,
+    at,
+    ended: Date.now(),
+    status: 'done',
+    ...extra,
+  })
+  events.emit(
+    step('plan', 'mike', 'plan', '安排分工', {
+      tasks: [
+        { actor: 'emma', title: '需求', description: '确认计数器需求' },
+        { actor: 'alex', title: '开发', description: '实现加一' },
+      ],
+    }),
+  )
+  events.emit(step('brief', 'emma', 'read', '核对计数交互'))
+  await page.route('**/api/desk/read', (route) => route.fulfill({ status: 503 }), { times: 1 })
+  await host('progress', { id: firstId, phase: 'writing', steps: events.snapshot().steps })
+  await page.locator('.planner-task[data-actor=alex]').waitFor()
+  await latest.locator('.team-turn[data-actor=emma]').waitFor()
+  const image = { id: 'image-1', name: '计数器背景', layer: 'background' }
+  const art = step('art', 'alex', 'image', '生成计数器背景')
+  events.emit({ ...art, status: 'running', ended: undefined, image })
+  await host('progress', { id: firstId, phase: 'writing', steps: events.snapshot().steps })
+  await page.locator('.generated-art figure[data-status=running]').waitFor()
+  events.emit({ ...art, ended: Date.now(), image: { ...image, src: png, width: 1, height: 1 } })
+  await events.flush()
+  await host('progress', { id: firstId, phase: 'writing', steps: events.snapshot().steps })
+  const figure = page.locator('.generated-art figure')
+  await figure.filter({ hasText: '缩略图' }).waitFor()
+  assert.equal(await figure.count(), 1)
+  assert.match(await figure.locator('img').getAttribute('src'), /^data:image\/webp/)
+  await figure.getByRole('button').click()
+  await page.getByRole('link', { name: '下载缩略图' }).waitFor()
+  await page.getByRole('dialog').getByRole('button', { name: '关闭' }).click()
+  await page.route('**/api/desk/part', (route) => route.abort(), { times: 1 })
+  await deliver(firstId, a, events.snapshot().steps)
+  await page.getByRole('dialog').getByRole('button', { name: '稍后' }).click()
+  await help.filter({ hasText: '剩余 1 次' }).waitFor()
+  assert.equal(await latest.locator('[data-step-id=art]').count(), 1)
+  assert.equal(await latest.locator('img[alt="计数器背景"]').first().getAttribute('src'), png)
+  await frame.getByRole('button', { name: '加1' }).click()
+  await counter(1).waitFor()
+  await latest.locator('.timeline-replay').click()
+  await button('结束回放').click()
+  await page.reload()
+  await counter(1).waitFor()
+  assert.equal(await latest.locator('img[alt="计数器背景"]').first().getAttribute('src'), png)
+  assert.ok(await button('双方案').isDisabled())
+  console.log('PASS · 团队邀请、指定成员、实时计划与生图、缩略图和原图复原、短暂断网重试、回放与刷新')
+
+  const secondId = await teamJob('按钮修改为加二，保留数值', a)
+  await deliver(secondId, b, [step('update', 'alex', 'write', '修改计数器')])
+  await help.filter({ hasText: '剩余 0 次' }).waitFor()
+  await counter(1).waitFor()
+  await frame.getByRole('button', { name: '加2' }).click()
+  await counter(3).waitFor()
+  await chooseVersion(1)
+  await counter(1).waitFor()
+  await chooseVersion(2)
+  await counter(3).waitFor()
+  assert.equal(received.filter((r) => r.path.endsWith('/submit') && r.body.team).length, 2)
+  assert.deepEqual(errors, [])
+  console.log('PASS · 原始字节摘要迭代、仅扣两次、数据继承和团队版本回滚')
 } finally {
   await browser.close()
   server.closeAllConnections()

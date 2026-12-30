@@ -19,7 +19,7 @@ import {
   RotateCcw,
 } from 'lucide-react'
 import { providers, type Service } from './engine'
-import type { GuestAccess } from './desk-client'
+import { deskTeamUsage, type GuestAccess } from './desk-client'
 import type { Project, Revision, Mode, GeneratedImage } from './model'
 import { teamUsage } from './team'
 import { imageFormat } from './inline-image.mjs'
@@ -67,6 +67,7 @@ export function Dialog({
 function artworkInfo(image: GeneratedImage) {
   const format = image.src && imageFormat(image.src)
   const label = format === 'png' ? 'PNG' : format === 'webp' ? 'WebP' : ''
+  if (image.thumbnail) return { format, text: '缩略图 · ' + label }
   return { format, text: image.width + ' × ' + image.height + (label ? ' · ' + label : '') }
 }
 
@@ -82,7 +83,7 @@ export function ArtworkDialog({ image, onClose }: { image: GeneratedImage; onClo
   const [error, setError] = useState('')
   const { columns = 0, rows = 0, width = 0, height = 0 } = image
   const { format, text } = useMemo(() => artworkInfo(image), [image])
-  const count = columns * rows
+  const count = image.thumbnail ? 0 : columns * rows
   const size = count ? width / columns : 0
 
   function showCell(index: number) {
@@ -179,7 +180,7 @@ export function ArtworkDialog({ image, onClose }: { image: GeneratedImage; onClo
           download={image.id + (cell ? '-' + (cell.index + 1) + '.png' : '.' + format)}
         >
           <Download />
-          {cell ? '下载单格' : '下载图片'}
+          {cell ? '下载单格' : image.thumbnail ? '下载缩略图' : '下载图片'}
         </a>
       </footer>
     </Dialog>,
@@ -303,8 +304,19 @@ export function Settings({
               主理人的 Mac 与 Codex
               会收到已匹配的任务类型、参数和本次演示的上一版网页。请勿输入敏感信息。可以生成圣诞抽奖、计数器、看板，再修改颜色、数量或玩法。手动编辑后的网页无法继续远程迭代。
             </p>
+            {guest.team && (
+              <p className="muted">
+                远程团队由 Mike 分配任务，可用 @ 指定成员。{deskTeamUsage}
+                迭代时仅发送原版摘要，由主机载入对应版本。单人和团队版本均沿用原模式修改。
+              </p>
+            )}
             <p className="muted">
-              每位访客每天最多 6 次，UTC 00:00 刷新。双方案使用 2 次，已受理的请求即使停止或失败也会计次。
+              {guest.trial
+                ? guest.trialRetry
+                  ? '验收专用邀请，2 次团队任务和 1 次补测。'
+                  : '验收专用邀请，共 2 次团队任务。'
+                : '每位访客每天最多 6 次，UTC 00:00 刷新。单人双方案使用 2 次。'}
+              已受理的请求即使停止或失败也会计次。
               {guest.expiresAt && (
                 <>
                   授权截至{' '}

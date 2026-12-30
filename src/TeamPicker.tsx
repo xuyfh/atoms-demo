@@ -7,13 +7,15 @@ import './team-picker.css'
 export type TeamControls = {
   available: boolean
   team: boolean
+  teamLock?: string
+  usage?: string
   setTeam: (on: boolean) => void
   teamExample: () => void
   recipient: Actor | undefined
   setRecipient: (actor: Actor | undefined) => void
 }
 
-export function TeamMenu({ available, team, setTeam, teamExample }: TeamControls) {
+export function TeamMenu({ available, team, setTeam, teamExample, teamLock, usage }: TeamControls) {
   const id = useId()
   return (
     <div className="team-entry">
@@ -22,7 +24,7 @@ export function TeamMenu({ available, team, setTeam, teamExample }: TeamControls
         aria-label="团队模式"
         aria-checked={team}
         aria-describedby={id}
-        disabled={!available}
+        disabled={!available || !!teamLock}
         onClick={() => setTeam(!team)}
       >
         <UsersRound />
@@ -31,7 +33,7 @@ export function TeamMenu({ available, team, setTeam, teamExample }: TeamControls
       </button>
       <small id={id}>
         Mike 协调团队，输入 @ 指定协作重点。
-        {available ? teamUsage : '启用需连接并选用本机 Codex CLI。'}
+        {teamLock ?? (available ? (usage ?? teamUsage) : '启用需连接并选用本机 Codex CLI。')}
       </small>
       <button onClick={teamExample}>
         <PlayCircle />
@@ -45,6 +47,7 @@ export function TeamStrip({
   recipient,
   setRecipient,
   setTeam,
+  teamLock,
   mention,
   busy,
 }: TeamControls & { mention?: () => void; busy?: boolean }) {
@@ -72,9 +75,11 @@ export function TeamStrip({
           </button>
         )
       )}
-      <button aria-label="切回单人模式" onClick={() => setTeam(false)} disabled={busy}>
-        切回单人
-      </button>
+      {!teamLock && (
+        <button aria-label="切回单人模式" onClick={() => setTeam(false)} disabled={busy}>
+          切回单人
+        </button>
+      )}
     </div>
   )
 }
@@ -246,10 +251,10 @@ export function TeamPicker({ controls, field, input, update, submit, busy, queue
                 <b>请先开启团队模式，再 @ 成员</b>
                 <small>
                   {available
-                    ? 'Mike 将协调团队。' + teamUsage
+                    ? (controls.teamLock ?? 'Mike 将协调团队。' + (controls.usage ?? teamUsage))
                     : '团队模式需要本机 Codex CLI。可以先看一次协作回放。'}
                 </small>
-                {available ? (
+                {available && !controls.teamLock ? (
                   <button
                     onClick={() => {
                       setTeam(true)

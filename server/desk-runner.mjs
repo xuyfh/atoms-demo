@@ -4,19 +4,25 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { isDeskBrief } from '../src/desk-brief.mjs'
 import { generateDeskPage } from './desk-generate.mjs'
-import { pageIssue } from './html.mjs'
+import { MAX_HTML, pageIssue } from './html.mjs'
+import { TEAM_JOB_MS } from '../src/desk-protocol.mjs'
+import { createDeskEvents } from './desk-events.mjs'
+import { openDeskPages } from './desk-pages.mjs'
+
+const teamFields = new Set(['id', 'prompt', 'team', 'recipient', 'variant', 'previousDigest'])
+const members = new Set(['mike', 'alex', 'emma', 'bob'])
 
 const duration = 260000
 const day = 86400000
 const retention = 7 * day
 const phases = ['reading', 'writing', 'checking']
 const digest = (text) => createHash('sha256').update(text).digest('hex')
-const validText = (value) =>
+const validText = (value, limit = 65536) =>
   typeof value === 'string' &&
-  value.length <= 65536 &&
+  value.length <= limit &&
   value.isWellFormed() &&
   !value.includes('\0') &&
-  Buffer.byteLength(value) <= 65536
+  Buffer.byteLength(value) <= limit
 
 function checkId(id) {
   if (typeof id !== 'string' || !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id))
@@ -24,6 +30,20 @@ function checkId(id) {
 }
 
 function parseJob(job) {
+  if (job?.team === true && !Array.isArray(job) && typeof job === 'object') {
+    const { id, prompt, variant, recipient, previousDigest } = job
+    checkId(id)
+    if (
+      Object.keys(job).some((k) => !teamFields.has(k)) ||
+      !['A', 'B'].includes(variant) ||
+      (recipient !== undefined && !members.has(recipient)) ||
+      (previousDigest !== undefined &&
+        (typeof previousDigest !== 'string' || !/^[0-9a-f]{64}$/.test(previousDigest))) ||
+      !isDeskBrief(prompt, !!previousDigest)
+    )
+      throw Error('无效的团队任务。')
+    return { id, prompt, variant, team: true, recipient, previousDigest }
+  }
   if (
     !job ||
     typeof job !== 'object' ||
@@ -41,7 +61,7 @@ function parseJob(job) {
 
 // Record a reservation before launching a process. Even if the owner quits
 // unexpectedly, another instance sees the outstanding leases and daily usage.
-// Only timestamps, opaque job IDs and hashes of successful pages reach disk.
+// Team pages use a separate authenticated, encrypted cache with the same retention.
 function openLedger(dir) {
   const file = join(dir, 'desk-runner.sqlite')
   closeSync(openSync(file, 'a', 0o600))
@@ -62,10 +82,11 @@ function openLedger(dir) {
   }
 }
 
-function reserve(db, { id, previous }) {
+function reserve(db, { id, previous, team }) {
   db.exec('BEGIN IMMEDIATE')
   try {
     const now = Date.now()
+    const until = now + (team ? TEAM_JOB_MS : duration)
     db.prepare('DELETE FROM jobs WHERE coalesce(generated, started) <= ?').run(now - retention)
     if (db.prepare('SELECT 1 FROM jobs WHERE id=?').get(id)) throw Error('该任务已处理。')
     if (
@@ -81,19 +102,39 @@ function reserve(db, { id, previous }) {
       .get(Math.floor(now / day) * day, now)
     if (usage.daily >= 24) throw Error('今日生成次数已达上限。')
     if (usage.active >= 2) throw Error('本机生成任务已满。')
-    db.prepare('INSERT INTO jobs(id,started,active_until) VALUES(?,?,?)').run(id, now, now + duration)
+    db.prepare('INSERT INTO jobs(id,started,active_until) VALUES(?,?,?)').run(id, now, until)
     db.exec('COMMIT')
-    return now + duration
+    return until
   } catch (e) {
     db.exec('ROLLBACK')
     throw e
   }
 }
 
-export function createDeskRunner({ dir, generate = generateDeskPage }) {
+async function generateTeam(...args) {
+  const { generateDeskTeam } = await import('./desk-team.mjs')
+  return generateDeskTeam(...args)
+}
+
+export function createDeskRunner({ dir, generate = generateDeskPage, secret, teamGenerate = generateTeam }) {
   if (typeof generate !== 'function') throw Error('缺少网页生成器。')
   const db = openLedger(dir)
+  const pages = secret ? openDeskPages(db, secret) : undefined
   const jobs = new Map()
+  // Remove expired rows even if no further visitors arrive.
+  function prune() {
+    db.prepare('DELETE FROM jobs WHERE coalesce(generated, started) <= ?').run(Date.now() - retention)
+  }
+  if (pages) prune()
+  const timer = pages
+    ? setInterval(() => {
+        try {
+          prune()
+        } catch {
+          /* Retention is also checked on every read. */
+        }
+      }, 3600000).unref()
+    : null
   let stopped = false
 
   function drop(id) {
@@ -121,25 +162,47 @@ export function createDeskRunner({ dir, generate = generateDeskPage }) {
     checkId(id)
     const entry = jobs.get(id)
     if (!entry || !current(id, entry)) throw Error('任务已过期或不存在。')
-    return entry.phase === 'done' ? { id, phase: 'done', html: entry.html } : { id, phase: entry.phase }
+    return {
+      id,
+      phase: entry.phase,
+      ...(entry.phase === 'done' ? { html: entry.html } : {}),
+      ...entry.events?.snapshot(),
+    }
   }
 
-  async function run({ id, prompt, previous, variant }, entry) {
+  async function run({ id, prompt, previous, variant, team, recipient }, entry) {
     try {
-      const html = await generate({ prompt, previous, variant }, entry.controller.signal, (phase) => {
+      const phaseChanged = (phase) => {
         if (!current(id, entry) || !phases.includes(entry.phase)) return
         if (!phases.includes(phase) || phases.indexOf(phase) < phases.indexOf(entry.phase))
           throw Error('生成阶段无效。')
         entry.phase = phase
-      })
+      }
+      const html = team
+        ? await teamGenerate(
+            { prompt, previous, variant, recipient },
+            entry.controller.signal,
+            phaseChanged,
+            (step) => {
+              if (current(id, entry)) entry.events.emit(step)
+            },
+          )
+        : await generate({ prompt, previous, variant }, entry.controller.signal, phaseChanged)
+      if (team) await entry.events.flush()
       if (!current(id, entry)) return
-      if (!validText(html) || html === previous || pageIssue(html)) throw Error('网页无效。')
+      if (!validText(html, team ? MAX_HTML : 65536) || html === previous || pageIssue(html))
+        throw Error('网页无效。')
       if (!current(id, entry)) return
-      db.prepare('UPDATE jobs SET active_until=0,digest=?,generated=? WHERE id=?').run(
-        digest(html),
-        Date.now(),
-        id,
-      )
+      const hash = digest(html)
+      db.exec('BEGIN IMMEDIATE')
+      try {
+        if (team) pages.save(id, html, hash)
+        db.prepare('UPDATE jobs SET active_until=0,digest=?,generated=? WHERE id=?').run(hash, Date.now(), id)
+        db.exec('COMMIT')
+      } catch (e) {
+        db.exec('ROLLBACK')
+        throw e
+      }
       entry.html = html
       entry.phase = 'done'
     } catch {
@@ -162,9 +225,14 @@ export function createDeskRunner({ dir, generate = generateDeskPage }) {
       if (prior.fingerprint !== fingerprint) throw Error('任务编号与内容不匹配。')
       return state(id)
     }
+    if (job.team) {
+      if (!pages) throw Error('主机未配对。')
+      job.previous = job.previousDigest ? pages.read(job.previousDigest, Date.now() - retention) : ''
+    }
     const until = reserve(db, job)
     const entry = {
       fingerprint,
+      events: job.team ? createDeskEvents() : undefined,
       phase: 'reading',
       controller: new AbortController(),
       until,
@@ -199,6 +267,7 @@ export function createDeskRunner({ dir, generate = generateDeskPage }) {
   function stop() {
     if (stopped) return
     stopped = true
+    clearInterval(timer)
     try {
       clear()
     } finally {

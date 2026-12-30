@@ -25,7 +25,7 @@
   <script>
     const local = 'http://127.0.0.1:4198'
     const host = window.parent !== window ? window.parent : window.opener
-    const actions = ['invite', 'revoke', 'pause', 'poll', 'progress', 'finish']
+    const actions = ['invite', 'revoke', 'pause', 'poll', 'put', 'progress', 'finish']
     if (host) {
       window.addEventListener('message', async (event) => {
         if (event.origin !== local || event.source !== host || event.ports.length !== 1) return

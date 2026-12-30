@@ -29,7 +29,7 @@ import {
 } from './model'
 import { finish, newRun, updateStep } from './runs'
 import { cloneLayers } from './layers'
-import { deskRequest } from './desk-client'
+import { deskRequest, deskTeamModel } from './desk-client'
 import { config, defaults, generate, offline, seed, type Service, type Capabilities } from './engine'
 import { loadProjects, saveProject, removeProject, inheritState } from './store'
 import { BuildWorkspace } from './BuildWorkspace'
@@ -168,17 +168,23 @@ function App() {
   const [{ models, codex, team: available, guest, guestUnavailable }, setCapabilities] = useState(offline)
   const [reconnecting, setReconnecting] = useState(false)
   const [remaining, setRemaining] = useState<number>()
-  const [team, setTeamMode] = useState(false)
+  const [teamMode, setTeamMode] = useState(false)
   const [recipient, setRecipient] = useState<Actor>()
   function setTeam(on: boolean) {
     if (!on) setRecipient(undefined)
+    if (on && guest) setDual(false)
     setTeamMode(on)
   }
   const [selection, setService] = useState<Service | null>(null)
   const service = selection ?? defaults
   const [input, change] = useState('')
   const [brief, setBrief] = useState('')
-  const [dual, setDual] = useState(false)
+  const [dualMode, setDual] = useState(false)
+  const remoteGuest = service.mode === 'cloud' ? guest : undefined
+  const team = remoteGuest
+    ? remoteGuest.team && (remoteGuest.trial || (file?.desk ? !!file.deskTeam : teamMode))
+    : service.mode === 'codex' && available && teamMode
+  const dual = dualMode && !(remoteGuest && team)
   const [attempt, setAttempt] = useState<Attempt>()
   const busy = !!attempt
   const [follow, setFollow] = useState(true)
@@ -238,6 +244,7 @@ function App() {
       setCapabilities(capabilities)
       if (capabilities.codex || capabilities.guest) {
         const mode = restoreMode(capabilities)
+        if (mode === 'cloud' && capabilities.guest?.team) setTeam(true)
         setService((current) => current ?? { ...defaults, mode })
       }
       return capabilities
@@ -407,7 +414,9 @@ function App() {
     setModal(null)
   }
   function applyService(next: Service) {
-    if (next.mode !== 'codex') setTeam(false)
+    if (next.mode === 'cloud' && guest?.team) {
+      if (service.mode !== 'cloud') setTeam(true)
+    } else if (next.mode !== 'codex') setTeam(false)
     setService(next)
     try {
       // A direct API key is never persisted. Refresh returns it to offline mode.
@@ -428,6 +437,8 @@ function App() {
       if (next.guest) {
         setCapabilities(next)
         applyService({ ...defaults, mode: 'cloud' })
+        setTeam(next.guest.team)
+        setDual(false)
       } else {
         warn(next.guestUnavailable ?? '暂时无法连接远程演示，请稍后重试。')
         if (next.guestUnavailable) setCapabilities(next)
@@ -595,7 +606,9 @@ function App() {
     const file = current(base)
     const prompt = text.trim()
     if (!prompt || controller.current) return
-    const request = service.mode === 'cloud' && guest ? deskRequest(prompt, file) : undefined
+    const coordinated = team
+    const agent = coordinated && !queued ? recipient : undefined
+    const request = remoteGuest ? deskRequest(prompt, file, remoteGuest, coordinated, agent) : undefined
     if (request && 'error' in request) {
       issue(request.error)
       setPane('chat')
@@ -618,18 +631,19 @@ function App() {
     const ctrl = new AbortController()
     controller.current = ctrl
     issue('')
-    const coordinated = team && available && service.mode === 'codex'
-    const agent = coordinated && !queued ? recipient : undefined
-    if (request) setRemaining(undefined)
+    if (request) {
+      setRemaining(undefined)
+      if (coordinated) setPane('chat')
+    }
     // Parallel A/B responses can arrive out of order. Use the lower balance
     // returned by the server for this submission, including failed attempts.
     function onRemaining(value: number) {
       setRemaining((prior) => Math.min(prior ?? value, value))
     }
-    const provider = coordinated
-      ? { ...service, team: true, recipient: agent }
-      : request
-        ? { ...service, guest: { request, onRemaining } }
+    const provider = request
+      ? { ...service, guest: { request, onRemaining } }
+      : coordinated
+        ? { ...service, team: true, recipient: agent }
         : service
     const variants = dual ? (['A', 'B'] as const) : (['A'] as const)
     const id = uid()
@@ -637,7 +651,9 @@ function App() {
       newRun(
         v,
         service.mode === 'cloud'
-          ? (models[i] ?? models[0])
+          ? request?.team
+            ? deskTeamModel
+            : (models[i] ?? models[0])
           : service.mode === 'direct' && v === 'B' && service.b.trim()
             ? service.b.trim()
             : coordinated
@@ -705,6 +721,7 @@ function App() {
         prompt,
         originalRequest,
         recipient: agent,
+        ...(request?.team ? { recorded: true } : {}),
         id,
         runs,
         files,
@@ -791,7 +808,7 @@ function App() {
   const historyList = () => setModal('history')
   const publish = () => setModal('publish')
   const replay = playback && rev && file ? { id: rev.id, prompt: rev.prompt, runs: [playback] } : undefined
-  const building = (team && service.mode === 'codex' && attempt) || replay
+  const building = (team && attempt) || replay
   const showWorkspace = !!(file || building)
   const leftHidden = collapsed && !!file && !building
   const replayReady = playback?.steps.some(
@@ -1023,7 +1040,7 @@ function App() {
           recent={projects.filter((p) => p.id !== project.id && p.versions.length > 0).slice(0, 6)}
           selectProject={open}
           mode={service.mode}
-          guest={service.mode === 'cloud' ? guest : undefined}
+          guest={remoteGuest}
           {...{ reconnect, reconnecting }}
           guestUnavailable={service.mode === 'local' ? guestUnavailable : undefined}
           onlineCodex={onlineCodex}

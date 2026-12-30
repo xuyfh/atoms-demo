@@ -1,8 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createHmac } from 'node:crypto'
+import { createHmac, createHash } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
-import { readFileSync } from 'node:fs'
+import { readFileSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { setImmediate, setTimeout as delay } from 'node:timers/promises'
+import { createCoordinator } from '../server/desk-coordinator.mjs'
+import { createDeskRunner } from '../server/desk-runner.mjs'
+import sharp from 'sharp'
 import { fakeD1 } from './hosted-harness.mjs'
 import { deskBrief } from '../src/desk-brief.mjs'
 import { deskApi } from '../server/desk.mjs'
@@ -25,7 +31,7 @@ function setup(t) {
   t.mock.method(Date, 'now', () => date)
   const sqlite = new DatabaseSync(':memory:')
   t.after(() => sqlite.close())
-  for (const name of ['0003_guest_quota', '0004_desk']) {
+  for (const name of ['0003_guest_quota', '0004_desk', '0005_desk_team', '0006_desk_trial_retry']) {
     const source = readFileSync(new URL('../drizzle/' + name + '.sql', import.meta.url), 'utf8')
     for (const sql of source.split('--> statement-breakpoint')) sqlite.prepare(sql.trim()).run()
   }
@@ -257,4 +263,274 @@ test('daily global budget spans all invitations, including cancelled jobs', asyn
   const next = await bind()
   assert.equal((await admin('poll')).stats.remaining, 0)
   assert.match((await next('submit', data, 429)).error, /公开生成额度/)
+})
+
+const team = { ...data, team: true, recipient: 'alex' }
+const sha = (value) => createHash('sha256').update(value).digest('hex')
+function split(value) {
+  const bytes = Buffer.from(value)
+  const chunks = []
+  for (let i = 0; i < bytes.length; i += 384 * 1024)
+    chunks.push(bytes.subarray(i, i + 384 * 1024).toString('base64'))
+  return chunks
+}
+
+test('team workflow preserves signed snapshots and chunked output, exact cross-session isolation and digest-only edits', async (t) => {
+  const { admin, bind, sqlite, advance } = setup(t)
+  const a = await bind(),
+    b = await bind()
+  await admin('poll')
+  await a('submit', { ...team, previous: html }, 400)
+  await a('submit', { ...team, recipient: 'other' }, 400)
+  await a('submit', { ...team, previousDigest: 'wrong' }, 400)
+  await a('submit', { ...team, command: 'cat' }, 400)
+  const { id } = await a('submit', team)
+  assert.deepEqual((await admin('poll')).job, { id, ...team })
+  const steps = [
+    { id: 's1', actor: 'alex', kind: 'image', image: { originalDigest: 'b'.repeat(64) }, status: 'done' },
+  ]
+  await a('progress', { id, phase: 'writing', steps }, 403)
+  await admin('progress', { id, phase: 'writing', steps })
+  await admin('progress', { id, phase: 'writing' })
+  assert.deepEqual((await a('read', { id })).steps, steps)
+  await admin('progress', { id, phase: 'writing', steps: ['x'.repeat(751 * 1024)] }, 413)
+  await admin('progress', { id, phase: 'writing', steps: {} }, 400)
+  await b('read', { id }, 404)
+  advance(600000)
+  const page = html.replace('添加任务', '雪'.repeat(721000))
+  const chunks = split(page),
+    digest = sha(page)
+  assert.ok(chunks.length > 4)
+  const index = 0,
+    part = chunks[0]
+  await a('put', { id, index, part }, 403)
+  assert.equal((await admin('put', { id, index, part })).ok, true)
+  assert.equal((await admin('put', { id, index, part })).ok, true)
+  assert.equal((await admin('put', { id, index, part: 'YQ==' })).ok, false)
+  const finish = { id, parts: chunks.length, digest, steps }
+  await admin('finish', finish, 409)
+  for (let i = 1; i < chunks.length; i++)
+    assert.equal((await admin('put', { id, index: i, part: chunks[i] })).ok, true)
+  await admin('finish', { ...finish, digest: sha(html) }, 400)
+  await a('part', { id, index }, 404)
+  assert.equal((await admin('finish', finish)).ok, true)
+  assert.equal((await admin('put', { id, index, part })).cancelled, true)
+  const done = await a('read', { id })
+  assert.equal(done.html, undefined)
+  assert.deepEqual([done.phase, done.parts, done.digest, done.steps], ['done', chunks.length, digest, steps])
+  await b('part', { id, index }, 404)
+  for (let i = 0; i < chunks.length; i++) assert.equal((await a('part', { id, index: i })).part, chunks[i])
+  await a('ack', { id })
+  await a('part', { id, index }, 404)
+  assert.equal(sqlite.prepare('SELECT count(*) AS n FROM desk_parts').get().n, 0)
+  const edit = { ...team, previousDigest: digest, prompt: update.prompt }
+  await admin('poll')
+  await b('submit', edit, 409)
+  await a('submit', { ...edit, previousDigest: sha(page + ' ') }, 409)
+  const second = await a('submit', edit)
+  assert.deepEqual((await admin('poll')).job, { id: second.id, ...edit })
+})
+
+test('team transfer rejects incomplete, malformed and unsafe pages and clears failed, cancelled and expired payloads', async (t) => {
+  const { admin, bind, sqlite, advance } = setup(t)
+  const a = await bind()
+  const size = () => sqlite.prepare('SELECT count(*) n FROM desk_parts').get().n
+  const open = async () => {
+    advance(11000)
+    await admin('poll')
+    const { id } = await a('submit', team)
+    await admin('poll')
+    return id
+  }
+  const id = await open()
+  for (const [index, part] of [
+    [-1, 'YQ=='],
+    [0, '?'],
+    [0, 'Zh=='],
+    [0, ''],
+    [43, 'YQ=='],
+    [0, []],
+  ])
+    await admin('put', { id, index, part }, 400)
+  await admin('put', { id, index: 42, part: 'A'.repeat(384 * 1024) }, 413)
+  const page = html.replace('localStorage', 'notStorage')
+  await admin('put', { id, index: 0, part: split(page)[0] })
+  await admin('finish', { id, parts: 1, digest: sha(page) }, 400)
+  await admin('finish', { id, parts: 1, digest: sha(page), html }, 400)
+  await admin('finish', { id, error: 'failed' })
+  assert.equal(size(), 0)
+  const next = await open()
+  await admin('put', { id: next, index: 0, part: split(html)[0] })
+  assert.equal(size(), 1)
+  await a('cancel', { id: next })
+  assert.equal(size(), 0)
+  const last = await open()
+  await admin('put', { id: last, index: 0, part: split(html)[0] })
+  advance(18 * 60000)
+  await a('read', { id: last }, 404)
+  assert.equal(size(), 0)
+})
+
+test('one signed acceptance invitation is team-only and has two credits without enlarging the public budget', async (t) => {
+  const { admin, bind, visitor, client, advance } = setup(t)
+  const headers = { 'cf-connecting-ip': '192.0.2.1' }
+  const a = await bind()
+  for (let i = 0; i < 6; i++) {
+    advance(11000)
+    await admin('poll')
+    const { id } = await a('submit', data, 200, headers)
+    await a('cancel', { id })
+  }
+  await a('submit', team, 429, headers)
+  await a('invite', { trial: true }, 403)
+  const claims = await Promise.all([
+    admin('invite', { trial: true }, [200, 409]),
+    admin('invite', { trial: true }, [200, 409]),
+  ])
+  assert.deepEqual(claims.map((r) => r.status).sort(), [200, 409])
+  const { token } = claims.find((r) => r.status === 200)
+  const browser = await visitor('redeem', { token })
+  assert.equal(browser.trial, true)
+  assert.equal(browser.expiresAt, Date.UTC(2026, 10, 3))
+  const trial = client({ cookie: browser.cookie, ...headers })
+  assert.equal((await trial('status')).trial, true)
+  await trial('submit', data, 403)
+  await a('submit', { ...team, trial: true }, 400)
+  for (let i = 0; i < 2; i++) {
+    const { id, remaining } = await trial('submit', team)
+    assert.equal(remaining, 1 - i)
+    await trial('cancel', { id })
+  }
+  advance(11000)
+  await trial('submit', team, 429)
+  assert.equal((await admin('poll')).stats.remaining, 16)
+  await a('submit', team, 429, headers)
+  await admin('revoke')
+  await admin('invite', { trial: true }, 409)
+  advance(86400000)
+  await admin('invite', { trial: true }, 409)
+})
+
+test('host retries a lost part receipt without rerunning the team, then edits after a restart', async (t) => {
+  const { admin, bind, env, advance } = setup(t)
+  const dir = mkdtempSync(join(tmpdir(), 'forma-ledger-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const original =
+    'data:image/png;base64,' +
+    (
+      await sharp({ create: { width: 640, height: 480, channels: 3, background: '#487' } })
+        .png()
+        .toBuffer()
+    ).toString('base64')
+  const document = html.replace('<body>', '<body><img src="' + original + '">' + '礼物'.repeat(281000))
+  const calls = []
+  const options = {
+    dir,
+    secret: env.FORMA_DESK_SECRET,
+    teamGenerate: async ({ previous }, _, phase, emit) => {
+      calls.push(sha(previous))
+      phase('writing')
+      emit({
+        id: 'one',
+        title: '生成图片',
+        actor: 'alex',
+        kind: 'image',
+        status: 'done',
+        at: Date.now(),
+        image: { name: 'test', id: 'art', src: original, width: 640, height: 480 },
+      })
+      return previous ? previous.replace('添加任务', '再次添加') : document
+    },
+  }
+  const guest = await bind()
+  await admin('poll')
+  const { id } = await guest('submit', team)
+  let dropped = false
+  const puts = []
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const controller = createCoordinator({
+    runner: createDeskRunner(options),
+    notify: () => {},
+    request: async (action, payload) => {
+      const reply = await admin(action, payload)
+      if (action === 'put') {
+        puts.push(payload.index)
+        if (!dropped && payload.index === 1) {
+          dropped = true
+          throw Error('disconnected')
+        }
+      }
+      return reply
+    },
+  })
+  t.after(() => controller.close())
+  controller.setConnected(true)
+  for (let i = 0; i < 150; i++) {
+    await setImmediate()
+    if (dropped && !controller.snapshot().jobs.length) break
+    t.mock.timers.tick(2500)
+    await delay(4)
+  }
+  const done = await guest('read', { id })
+  assert.equal(done.phase, 'done')
+  assert.equal(done.digest, sha(document))
+  assert.equal(done.steps[0].image.originalDigest, sha(original))
+  assert.match(done.steps[0].image.src, /^data:image\/webp;/)
+  assert.deepEqual(puts.sort(), [0, 0, 1, 1, 2, 2, 3, 4])
+  const chunks = []
+  for (let index = 0; index < done.parts; index++)
+    chunks.push(Buffer.from((await guest('part', { id, index })).part, 'base64'))
+  assert.equal(sha(Buffer.concat(chunks)), sha(document))
+  await guest('ack', { id })
+  controller.close()
+  const bytes = readFileSync(join(dir, 'desk-runner.sqlite'))
+  assert.equal(bytes.includes(original), false)
+  const edit = { ...team, prompt: update.prompt, previousDigest: done.digest }
+  const { id: next } = await guest('submit', edit)
+  const { job } = await admin('poll')
+  const other = createDeskRunner({ ...options, secret: crypto.randomUUID() })
+  try {
+    assert.throws(() => other.start(job))
+  } finally {
+    other.stop()
+  }
+  const runner = createDeskRunner(options)
+  t.after(() => runner.stop())
+  assert.throws(() => runner.start({ ...job, previous: document }))
+  runner.start(job)
+  for (let i = 0; i < 150 && runner.state(next).phase === 'writing'; i++) await delay(4)
+  assert.equal(runner.state(next).phase, 'done')
+  assert.deepEqual(calls, [sha(''), sha(document)])
+  advance(7 * 86400000)
+  assert.throws(() => runner.start({ ...job, id: crypto.randomUUID() }), /到期/)
+})
+
+test('a single authorized retry only benefits the bound trial and still counts the failed job', async (t) => {
+  const { admin, bind, visitor, client, sqlite, advance } = setup(t)
+  const regular = await bind()
+  const { token } = await admin('invite', { trial: true })
+  const trial = client({ cookie: (await visitor('redeem', { token })).cookie })
+  await admin('poll')
+  const first = await trial('submit', team)
+  await admin('poll')
+  await admin('finish', { id: first.id, error: 'failed' })
+  assert.equal(first.remaining, 1)
+  assert.equal((await trial('status')).trialRetry, false)
+  const credit = readFileSync(new URL('../drizzle/0006_desk_trial_retry.sql', import.meta.url), 'utf8').split(
+    '--> statement-breakpoint',
+  )[1]
+  sqlite.exec(credit)
+  assert.equal((await trial('status')).trialRetry, true)
+  assert.equal((await regular('status')).trialRetry, undefined)
+  for (let i = 1; i >= 0; i--) {
+    advance(11000)
+    await admin('poll')
+    const { id, remaining } = await trial('submit', team)
+    assert.equal(remaining, i)
+    await trial('cancel', { id })
+  }
+  advance(11000)
+  await trial('submit', team, 429)
+  assert.equal((await admin('poll')).stats.remaining, 21)
+  assert.equal((await regular('submit', data)).remaining, 5)
 })

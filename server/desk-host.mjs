@@ -17,10 +17,11 @@ const assets = new Map([
 ])
 const load = (name) => readFileSync(new URL(name, import.meta.url), 'utf8')
 const controls = new Set(['pause', 'resume', 'revoke', 'invite'])
-const actions = new Set(['pause', 'revoke', 'invite', 'poll', 'progress', 'finish'])
+const actions = new Set(['pause', 'revoke', 'invite', 'poll', 'put', 'progress', 'finish'])
 
-export function createDeskHost({ runner, secret }) {
+export function createDeskHost({ runner, secret, acceptance = false }) {
   const clients = new Set()
+  const teamClients = new Set()
   const pending = new Map()
   const send = (res, type, value) => res.write('event: ' + type + '\ndata: ' + JSON.stringify(value) + '\n\n')
   function notify(state) {
@@ -29,7 +30,7 @@ export function createDeskHost({ runner, secret }) {
   // Only the local coordinator chooses an action, payload and destination.
   // The browser relays one signed request. It never receives the pairing key.
   function request(action, payload = {}) {
-    const client = clients.values().next().value
+    const client = teamClients.values().next().value ?? clients.values().next().value
     if (!client || !actions.has(action)) throw Error('控制台已断开。')
     const id = randomUUID()
     const body = JSON.stringify(payload)
@@ -91,12 +92,14 @@ export function createDeskHost({ runner, secret }) {
       return
     }
     if (req.headers['sec-fetch-site'] !== 'same-origin') return deny()
-    if (req.method === 'GET' && path === '/events') {
+    if (req.method === 'GET' && (path === '/events' || path === '/events?team=1')) {
       if (req.headers.accept !== 'text/event-stream' || clients.size >= 5) return deny()
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'X-Accel-Buffering': 'no' })
       clients.add(res)
+      if (path === '/events?team=1') teamClients.add(res)
       res.once('close', () => {
         clients.delete(res)
+        teamClients.delete(res)
         if (!clients.size) coordinator.setConnected(false)
         for (const binding of pending.values()) if (binding.client === res) binding.finish()
       })
@@ -125,8 +128,9 @@ export function createDeskHost({ runner, secret }) {
         entry.finish(data)
         return json({ ok: true })
       }
-      if (raw !== '{}') return deny()
-      const result = await coordinator.control(kind)
+      const trial = acceptance && kind === 'invite' && raw === '{"trial":true}'
+      if (raw !== '{}' && !trial) return deny()
+      const result = await coordinator.control(kind, trial)
       if (kind === 'invite') {
         if (!/^[\w-]{43}$/.test(result?.token) || !Number.isSafeInteger(result.expiresAt)) throw Error()
         return json({ link: site + '/?home#desk=' + result.token, expiresAt: result.expiresAt })
@@ -164,7 +168,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   }
   const secret = readFileSync(file, 'utf8').trim()
   if (!/^[\w-]{43}$/.test(secret)) throw Error('请检查配对配置。')
-  const server = createDeskHost({ runner: createDeskRunner({ dir }), secret })
+  const server = createDeskHost({
+    runner: createDeskRunner({ dir, secret }),
+    secret,
+    acceptance: process.argv.includes('--acceptance'),
+  })
   server.listen(4198, '127.0.0.1', () => console.log('Forma 演示控制台 ' + local))
   for (const sig of ['SIGINT', 'SIGTERM']) process.once(sig, () => server.shutdown())
 }

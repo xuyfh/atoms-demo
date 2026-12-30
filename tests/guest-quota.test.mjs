@@ -119,3 +119,14 @@ test('malformed limits fail closed and paused generation does not spend any budg
   await assert.rejects(claim({}, { concurrency: 0 }), denied(/暂停/, 43_200))
   assert.equal(rows().length, 0)
 })
+
+test('long-running jobs keep their lease until completion or their own deadline', async (t) => {
+  const { claim, rows } = setup(t)
+  const options = { lease: 1080000, concurrency: 1 }
+  const running = await claim({}, options)
+  assert.equal(rows()[0].active_until, noon + options.lease)
+  await assert.rejects(claim({}, { ...options, now: noon + 300001 }), denied(/其他作品/, 5))
+  await running.release()
+  await claim({}, { ...options, now: noon + 300002 })
+  await assert.rejects(claim({}, { lease: -1 }), { status: 503 })
+})

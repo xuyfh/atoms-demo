@@ -2,6 +2,7 @@ import { constants } from 'node:fs'
 import { lstat, mkdtemp, open, readdir, rm, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { checkDeskTool, deskRestrictions, noAgents } from './desk-flags.mjs'
 import { runCodex } from './codex-process.mjs'
 
 const uuid = /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i
@@ -52,14 +53,21 @@ export function artRequest(prompt, layer) {
 // A separate ephemeral CLI keeps the image tool away from the project files
 // and from the parent team's other roles. Optional input is an in-memory
 // crop of this job's own background, never a path supplied by the model.
-export async function requestRaster(prompt, signal, layer, reference) {
+export async function requestRaster(prompt, signal, layer, reference, desk = false) {
   signal.throwIfAborted()
   const cwd = await mkdtemp(join(tmpdir(), 'forma-art-'))
   const home = process.env.CODEX_HOME || join(homedir(), '.codex')
   let thread,
     complete = false
   try {
-    const flags = ['--no-subagents', '--enable', 'image_generation', '--disable', 'view_image']
+    const flags = [
+      ...(desk ? [...deskRestrictions, ...noAgents] : []),
+      '--no-subagents',
+      '--enable',
+      'image_generation',
+      '--disable',
+      'view_image',
+    ]
     if (reference) {
       const path = join(cwd, 'reference.png')
       await writeFile(path, reference, { mode: 0o600, flag: 'wx' })
@@ -71,6 +79,7 @@ export async function requestRaster(prompt, signal, layer, reference) {
       signal,
       {
         accept(event) {
+          if (desk) checkDeskTool(event, 'image')
           if (event.type === 'thread.started') {
             if (thread || typeof event.thread_id !== 'string' || !uuid.test(event.thread_id))
               throw Error('无效的生图会话')

@@ -1,14 +1,19 @@
 import { isDeskBrief } from '../src/desk-brief.mjs'
 import { reserveGuest } from './guest-quota.mjs'
-import { pageIssue } from './html.mjs'
+import { TEAM_JOB_MS, PART_BYTES } from '../src/desk-protocol.mjs'
+import { MAX_HTML, pageIssue } from './html.mjs'
 
 const day = 86400000
 const duration = 260000
 const heartbeat = 45000
 const quota = { daily: 24, perVisitor: 6, concurrency: 2 }
 const cookieName = '__Host-forma-desk'
-const ownerActions = new Set(['invite', 'revoke', 'pause', 'poll', 'progress', 'finish'])
-const jobActions = new Set(['progress', 'finish', 'read', 'ack', 'cancel'])
+const ownerActions = new Set(['invite', 'revoke', 'pause', 'poll', 'put', 'progress', 'finish'])
+const jobActions = new Set(['progress', 'put', 'finish', 'part', 'read', 'ack', 'cancel'])
+const maxSteps = 750 * 1024
+const maxParts = Math.ceil(MAX_HTML / PART_BYTES)
+const validDigest = (value) => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
+const validIndex = (value) => Number.isInteger(value) && value >= 0 && value < maxParts
 const maxHtml = 65536
 const wireLimit = 6 * (maxHtml + 4000) + 1024
 const utf8 = new TextEncoder()
@@ -55,7 +60,69 @@ async function verifyOwner(secret, auth, action, text) {
   const signature = Uint8Array.from(fields[2].match(/../g), (pair) => parseInt(pair, 16))
   return crypto.subtle.verify('HMAC', key, signature, utf8.encode(fields[1] + '\n' + action + '\n' + text))
 }
-async function input(request) {
+function stepsJSON(steps) {
+  if (steps === undefined) return null
+  if (!Array.isArray(steps)) fail(400, '执行记录无效。')
+  const raw = JSON.stringify(steps)
+  if (utf8.encode(raw).length > maxSteps) fail(413, '执行记录过大。')
+  return raw
+}
+function decodePart(part) {
+  if (
+    typeof part !== 'string' ||
+    !part.length ||
+    part.length > 4 * Math.ceil(PART_BYTES / 3) ||
+    part.length % 4
+  )
+    fail(400, '分片格式有误。')
+  let data
+  try {
+    data = atob(part)
+  } catch {
+    fail(400, '分片格式有误。')
+  }
+  if (btoa(data) !== part) fail(400, '分片编码无效。')
+  return data
+}
+const asBase64 = (hex) => btoa(String.fromCharCode(...hex.match(/../g).map((s) => parseInt(s, 16))))
+
+// Bounded D1 reads avoid both the single-row limit and a response holding
+// the entire base64 representation alongside the decoded page. Parts cannot
+// be overwritten. A concurrent cancellation prevents the final state change.
+async function verifyParts(sql, id, parts, digest) {
+  const bytes = new Uint8Array(Math.min(parts * PART_BYTES, MAX_HTML))
+  let offset = 0
+  for (let first = 0; first < parts; first += 3) {
+    const end = Math.min(first + 3, parts)
+    const { results } = await sql(
+      'SELECT idx,data FROM desk_parts WHERE job=? AND idx>=? AND idx<? ORDER BY idx',
+      id,
+      first,
+      end,
+    ).all()
+    if (results.length !== end - first) fail(409, '作品分片不完整。')
+    for (const { idx, data } of results) {
+      const binary = decodePart(data)
+      if ((idx !== parts - 1 && binary.length !== PART_BYTES) || offset + binary.length > MAX_HTML)
+        fail(400, '作品分片大小不匹配。')
+      for (let i = 0; i < binary.length; i++) bytes[offset++] = binary.charCodeAt(i)
+    }
+  }
+  const payload = bytes.subarray(0, offset)
+  if (
+    btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest('SHA-256', payload)))) !==
+    asBase64(digest)
+  )
+    fail(400, '作品校验未通过。')
+  let html
+  try {
+    html = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(payload)
+  } catch {
+    fail(400, '作品文本编码有误。')
+  }
+  if (html.includes('\0') || pageIssue(html)) fail(400, '网页验证未通过。')
+}
+async function input(request, limit) {
   if (!/^application\/json(?:;|$)/i.test(request.headers.get('content-type') || ''))
     fail(415, '请使用 JSON 提交。')
   const reader = request.body?.getReader()
@@ -68,7 +135,7 @@ async function input(request) {
       const { done, value } = await reader.read()
       if (done) break
       size += value.length
-      if (size > wireLimit) {
+      if (size > limit) {
         void reader.cancel().catch(() => {})
         fail(413, '请求过大。')
       }
@@ -103,7 +170,10 @@ async function handle(request, env) {
   const owner = await hash('desk:' + secret)
   const auth = request.headers.get('x-forma-desk')
   if (ownerActions.has(action) && !auth) fail(403, '没有管理权限。')
-  const { body, text } = await input(request)
+  const { body, text } = await input(
+    request,
+    auth && ['progress', 'put', 'finish'].includes(action) ? maxSteps + 2048 : wireLimit,
+  )
   if (ownerActions.has(action) && !(await verifyOwner(secret, auth, action, text)))
     fail(403, '没有管理权限。')
   const { id } = body
@@ -137,16 +207,26 @@ async function handle(request, env) {
       .replaceAll('+', '-')
       .replaceAll('/', '_')
       .slice(0, 43)
-    const expiresAt = now + 7 * day
-    await db.batch([
-      ...cleanup(),
-      sql(
-        'INSERT INTO desk_sessions(owner,invite,expires) VALUES(?,?,?)',
-        owner,
-        await hash(token),
-        expiresAt,
-      ),
-    ])
+    const trial = body.trial === true
+    const expiresAt = trial ? (Math.floor(now / day) + 1) * day : now + 7 * day
+    const invite = await hash(token)
+    // This one-time authorization survives revocation and expiry. The issue
+    // identifier is independent of the invitation and cannot be redeemed.
+    const issueId = crypto.randomUUID()
+    const invitations = trial
+      ? [
+          sql('INSERT OR IGNORE INTO desk_trials(owner,issue_id) VALUES(?,?)', owner, issueId),
+          sql(
+            'INSERT INTO desk_sessions(owner,invite,expires,trial) SELECT owner,?,?,1 FROM desk_trials WHERE owner=? AND issue_id=?',
+            invite,
+            expiresAt,
+            owner,
+            issueId,
+          ),
+        ]
+      : [sql('INSERT INTO desk_sessions(owner,invite,expires) VALUES(?,?,?)', owner, invite, expiresAt)]
+    const batch = await db.batch([...cleanup(), ...invitations])
+    if (!batch.at(-1).meta.changes) fail(409, '本次验收邀请已签发。')
     return reply({ token, expiresAt })
   }
   if (action === 'pause') {
@@ -172,7 +252,7 @@ async function handle(request, env) {
         SELECT id FROM desk_jobs WHERE phase='queued' AND ` +
           owned +
           `
-        ORDER BY created,rowid LIMIT 1) RETURNING id,prompt,previous,variant`,
+        ORDER BY created,rowid LIMIT 1) RETURNING id,prompt,previous,variant,team,recipient`,
         owner,
         now,
       ),
@@ -196,17 +276,50 @@ async function handle(request, env) {
         owner,
       ),
     ])
-    return reply({ job: batch.at(-3).results[0] ?? null, stats: batch.at(-1).results[0] })
+    const row = batch.at(-3).results[0]
+    const job = row
+      ? {
+          id: row.id,
+          prompt: row.prompt,
+          variant: row.variant,
+          ...(row.team
+            ? { team: true, recipient: row.recipient ?? undefined, previousDigest: row.previous ?? undefined }
+            : { previous: row.previous }),
+        }
+      : null
+    return reply({ job, stats: batch.at(-1).results[0] })
   }
   const assigned = 'id=? AND expires>? AND ' + claimed + ' AND ' + owned
+  if (action === 'put') {
+    const { index, part } = body
+    if (!validIndex(index)) fail(400, '分片编号无效。')
+    const raw = decodePart(part)
+    if (index * PART_BYTES + raw.length > MAX_HTML) fail(413, '作品过大。')
+    const [, stored] = await db.batch([
+      sql('UPDATE desk_heartbeat SET seen=? WHERE owner=? AND seen<?', now, owner, now - 8000),
+      sql(
+        'INSERT INTO desk_parts(job,idx,data) SELECT id,?,? FROM desk_jobs WHERE team=1 AND ' +
+          assigned +
+          ' ON CONFLICT(job,idx) DO UPDATE SET data=excluded.data WHERE data=excluded.data RETURNING idx',
+        index,
+        part,
+        id,
+        now,
+        owner,
+        now,
+      ),
+    ])
+    return reply({ ok: !!stored.results.length, cancelled: !stored.results.length })
+  }
   if (action === 'progress') {
     if (!['reading', 'writing', 'checking'].includes(body.phase)) fail(400, '任务阶段无效。')
     const [, state] = await db.batch([
       // A progress update in flight cannot resume a paused host. Only polling may do so.
       sql('UPDATE desk_heartbeat SET seen=? WHERE owner=? AND seen<?', now, owner, now - 8000),
       sql(
-        'UPDATE desk_jobs SET phase=? WHERE ' + assigned + ' RETURNING id',
+        'UPDATE desk_jobs SET phase=?,steps=coalesce(?,steps) WHERE ' + assigned + ' RETURNING id',
         body.phase,
+        stepsJSON(body.steps),
         id,
         now,
         owner,
@@ -216,38 +329,68 @@ async function handle(request, env) {
     return reply({ cancelled: !state.results.length })
   }
   if (action === 'finish') {
+    const { html, parts, digest } = body
     const failed = body.error === 'failed'
-    if (
-      failed
-        ? body.html !== undefined
-        : body.error !== undefined || !validPage(body.html) || pageIssue(body.html)
-    )
+    const chunked = parts !== undefined || digest !== undefined
+    const steps = stepsJSON(body.steps)
+    if (failed ? html !== undefined || chunked : body.error !== undefined) fail(400, '交付状态无效。')
+    if (chunked) {
+      if (
+        html !== undefined ||
+        !Number.isInteger(parts) ||
+        parts < 1 ||
+        parts > maxParts ||
+        !validDigest(digest)
+      )
+        fail(400, '作品信息无效。')
+      if (!(await sql('SELECT 1 FROM desk_jobs WHERE team=1 AND ' + assigned, id, now, owner, now).first()))
+        return reply({ ok: false, cancelled: true })
+      await verifyParts(sql, id, parts, digest)
+    } else if (!failed && (!validPage(html) || pageIssue(html)))
       fail(400, '请提供完整且有效的网页或失败标记。')
+    const hashValue = failed ? null : chunked ? asBase64(digest) : await hash(html)
+    const end = Date.now()
     const statements = [
       sql(
-        'UPDATE desk_jobs SET phase=?,html=?,expires=? WHERE ' + assigned + ' RETURNING id',
+        'UPDATE desk_jobs SET phase=?,html=?,expires=?,steps=coalesce(?,steps),parts=?,digest=? WHERE ' +
+          assigned +
+          (failed ? '' : chunked ? ' AND team=1' : ' AND team=0') +
+          ' RETURNING id',
         failed ? 'failed' : 'done',
-        failed ? null : body.html,
-        now + 120000,
+        html ?? null,
+        end + (chunked ? 300000 : 120000),
+        steps,
+        parts ?? null,
+        hashValue,
         id,
-        now,
+        end,
         owner,
-        now,
+        end,
       ),
     ]
     if (!failed)
       statements.push(
         sql(
-          `INSERT OR IGNORE INTO desk_outputs(session_id,digest)
-      SELECT session_id,? FROM desk_jobs WHERE id=? AND phase='done' AND html=? AND ` + owned,
-          await hash(body.html),
+          "INSERT OR IGNORE INTO desk_outputs(session_id,digest) SELECT session_id,digest FROM desk_jobs WHERE id=? AND phase='done' AND digest=? AND " +
+            owned,
           id,
-          body.html,
+          hashValue,
           owner,
-          now,
+          end,
         ),
       )
-    statements.push(sql(release('id=? AND ' + owned + ' AND NOT (' + active + ')'), id, owner, now))
+    else
+      statements.push(
+        sql(
+          "DELETE FROM desk_parts WHERE job IN (SELECT id FROM desk_jobs WHERE id=? AND phase='failed' AND " +
+            owned +
+            ')',
+          id,
+          owner,
+          end,
+        ),
+      )
+    statements.push(sql(release('id=? AND ' + owned + ' AND NOT (' + active + ')'), id, owner, end))
     const [finished] = await db.batch(statements)
     return reply({ ok: !!finished.results.length, cancelled: !finished.results.length })
   }
@@ -256,7 +399,7 @@ async function handle(request, env) {
     const token = crypto.randomUUID()
     const [bound, host] = await db.batch([
       sql(
-        'UPDATE desk_sessions SET browser=?,invite=NULL WHERE owner=? AND invite=? AND expires>? RETURNING expires',
+        'UPDATE desk_sessions SET browser=?,invite=NULL WHERE owner=? AND invite=? AND expires>? RETURNING expires,trial,trial_retry',
         await hash(token),
         owner,
         await hash(body.token),
@@ -272,9 +415,19 @@ async function handle(request, env) {
       token +
       '; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=' +
       Math.ceil((session.expires - now) / 1000)
-    return reply({ active: true, online: !!host.results.length, expiresAt: session.expires }, 200, {
-      'Set-Cookie': cookie,
-    })
+    return reply(
+      {
+        active: true,
+        online: !!host.results.length,
+        expiresAt: session.expires,
+        team: true,
+        ...(session.trial ? { trial: true, trialRetry: !!session.trial_retry } : {}),
+      },
+      200,
+      {
+        'Set-Cookie': cookie,
+      },
+    )
   }
   const raw = request.headers
     .get('cookie')
@@ -284,7 +437,7 @@ async function handle(request, env) {
     ?.slice(cookieName.length + 1)
   const session = validId(raw)
     ? await sql(
-        'SELECT id,expires FROM desk_sessions WHERE owner=? AND browser=? AND expires>?',
+        'SELECT id,expires,trial,trial_retry FROM desk_sessions WHERE owner=? AND browser=? AND expires>?',
         owner,
         await hash(raw),
         now,
@@ -292,14 +445,28 @@ async function handle(request, env) {
     : null
   if (action === 'status') {
     if (!session) return reply({ active: false, online: false })
-    return reply({ active: true, online: !!(await online().first()), expiresAt: session.expires })
+    return reply({
+      active: true,
+      online: !!(await online().first()),
+      expiresAt: session.expires,
+      team: true,
+      ...(session.trial ? { trial: true, trialRetry: !!session.trial_retry } : {}),
+    })
   }
   if (!session) fail(403, '请先使用有效的演示邀请。')
   const sid = session.id
   if (action === 'submit') {
-    const { prompt, previous = '', variant } = body
+    const { prompt, previous = '', variant, recipient, previousDigest } = body
+    const team = body.team === true
+    if (session.trial && !team) fail(403, '验收邀请只可使用团队模式。')
+    const fields = team
+      ? ['prompt', 'variant', 'team', 'recipient', 'previousDigest']
+      : ['prompt', 'previous', 'variant']
+    if (recipient !== undefined && !['mike', 'alex', 'emma', 'bob'].includes(recipient))
+      fail(400, '团队成员无效。')
+    if (previousDigest !== undefined && !validDigest(previousDigest)) fail(400, '旧版摘要无效。')
     if (
-      Object.keys(body).some((k) => !['prompt', 'previous', 'variant'].includes(k)) ||
+      Object.keys(body).some((k) => !fields.includes(k)) ||
       typeof prompt !== 'string' ||
       !prompt.trim() ||
       !prompt.isWellFormed() ||
@@ -308,13 +475,13 @@ async function handle(request, env) {
     )
       fail(400, '请提交 1 到 4000 字的网页需求和方案编号。')
     if (!validPage(previous)) fail(413, '上一版网页最多 64 KiB。')
-    if (!isDeskBrief(prompt, !!previous)) fail(400, '请选择支持的演示需求。')
+    if (!isDeskBrief(prompt, !!(previousDigest || previous))) fail(400, '请选择支持的演示需求。')
     if (
-      previous &&
+      (previous || previousDigest) &&
       !(await sql(
         'SELECT 1 FROM desk_outputs WHERE session_id=? AND digest=?',
         sid,
-        await hash(previous),
+        previousDigest ? asBase64(previousDigest) : await hash(previous),
       ).first())
     )
       fail(409, '只能继续修改本次演示生成的原始网页。')
@@ -322,18 +489,27 @@ async function handle(request, env) {
     // A separate, visitor-controlled quota cookie must not reset this invitation's allowance.
     const headers = new Headers({ cookie: '__Host-forma-guest=' + raw })
     const ip = request.headers.get('cf-connecting-ip')
-    if (ip) headers.set('cf-connecting-ip', ip)
-    const lease = await reserveGuest(new Request(request.url, { headers }), env, { ...quota, now })
+    // Only the one server-issued acceptance invitation has a separate network
+    // bucket. Its leases still count towards global usage and concurrency.
+    if (ip && !session.trial) headers.set('cf-connecting-ip', ip)
+    const lease = await reserveGuest(new Request(request.url, { headers }), env, {
+      ...quota,
+      now,
+      perVisitor: session.trial ? 2 + session.trial_retry : quota.perVisitor,
+      lease: team ? TEAM_JOB_MS : undefined,
+    })
     try {
       const submitted = await sql(
-        `INSERT INTO desk_jobs(id,session_id,phase,created,expires,prompt,previous,variant)
-        SELECT ?,id,'queued',?,?,?,?,? FROM desk_sessions WHERE id=? AND owner=? AND expires>?`,
+        `INSERT INTO desk_jobs(id,session_id,phase,created,expires,prompt,previous,variant,team,recipient)
+        SELECT ?,id,'queued',?,?,?,?,?,?,? FROM desk_sessions WHERE id=? AND owner=? AND expires>?`,
         lease.id,
         now,
-        now + duration,
+        now + (team ? TEAM_JOB_MS : duration),
         prompt.trim(),
-        previous,
+        team ? (previousDigest ?? null) : previous,
         variant,
+        Number(team),
+        recipient ?? null,
         sid,
         owner,
         now,
@@ -345,9 +521,21 @@ async function handle(request, env) {
     }
     return reply({ id: lease.id, remaining: lease.remaining }, 200, lease.headers)
   }
+  if (action === 'part') {
+    if (!validIndex(body.index)) fail(400, '分片编号无效。')
+    const part = await sql(
+      "SELECT p.data AS part FROM desk_parts p JOIN desk_jobs j ON j.id=p.job WHERE j.id=? AND j.session_id=? AND j.phase='done' AND j.expires>? AND p.idx=? AND p.idx<j.parts",
+      id,
+      sid,
+      now,
+      body.index,
+    ).first()
+    if (!part) fail(404, '分片不存在。')
+    return reply(part)
+  }
   if (action === 'read') {
     const job = await sql(
-      'SELECT phase,html FROM desk_jobs WHERE id=? AND session_id=? AND expires>?',
+      'SELECT phase,html,steps,parts,digest FROM desk_jobs WHERE id=? AND session_id=? AND expires>?',
       id,
       sid,
       now,
@@ -357,17 +545,32 @@ async function handle(request, env) {
       await db.batch(cleanup())
       fail(404, '任务已过期或不存在。')
     }
-    return reply(job.phase === 'done' ? job : { phase: job.phase })
+    const data = { phase: job.phase }
+    if (job.steps) data.steps = JSON.parse(job.steps)
+    if (job.phase === 'done') {
+      if (job.parts) {
+        data.parts = job.parts
+        data.digest = Array.from(atob(job.digest), (c) => c.charCodeAt(0).toString(16).padStart(2, '0')).join(
+          '',
+        )
+      } else data.html = job.html
+    }
+    return reply(data)
   }
   if (action === 'cancel') {
     await db.batch([
       sql(
-        "UPDATE desk_jobs SET phase='cancelled',prompt=NULL,previous=NULL,html=NULL WHERE id=? AND session_id=? AND " +
+        "UPDATE desk_jobs SET phase='cancelled',prompt=NULL,previous=NULL,html=NULL,steps=NULL WHERE id=? AND session_id=? AND " +
           active,
         id,
         sid,
       ),
       sql(release("id=? AND session_id=? AND phase='cancelled'"), id, sid),
+      sql(
+        "DELETE FROM desk_parts WHERE job IN (SELECT id FROM desk_jobs WHERE id=? AND session_id=? AND phase='cancelled')",
+        id,
+        sid,
+      ),
     ])
     return reply({ ok: true })
   }

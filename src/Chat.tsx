@@ -42,7 +42,7 @@ import { TeamFaces } from './TeamFaces'
 import { TeamMenu, TeamPicker, TeamStrip, type TeamControls } from './TeamPicker'
 import { isActor, members, type Actor } from './team'
 import { Plan, shouldClarify } from './Plan'
-import { deskRequest, type GuestAccess } from './desk-client'
+import { deskRequest, deskTeamUsage, type GuestAccess } from './desk-client'
 import type { DesignMode, DesignTarget } from './design'
 import {
   current,
@@ -329,25 +329,36 @@ export function Chat({
   const log = useRef<HTMLDivElement>(null)
   const box = useRef<HTMLTextAreaElement>(null)
   const file = current(project)
-  const request = guest && !busy && input.trim() ? deskRequest(input.trim(), file) : undefined
+  const request =
+    guest && !busy && input.trim() ? deskRequest(input.trim(), file, guest, team, recipient) : undefined
+  const teamLock = guest?.trial
+    ? '验收邀请仅支持团队模式。'
+    : guest && file?.desk
+      ? '继续修改会沿用原来的模式。新建项目可切换模式。'
+      : undefined
+  const oneVariant = !!guest && team
   const theme = design === 'theme' && !!file
   const landing = home && !brief
-  const ready = mode === 'codex' && available
+  const ready = available && (mode === 'codex' || !!guest?.team)
   const controls: TeamControls = {
     available: ready,
     team: ready && team,
+    teamLock,
+    usage: guest && deskTeamUsage,
     teamExample,
     recipient: ready && team ? recipient : undefined,
     setRecipient,
     setTeam: (on) => {
-      if (busy || (on && !ready)) return
+      if (busy || teamLock || (on && !ready)) return
       setTeam(on)
       box.current?.focus()
     },
   }
   const queueing = busy && controls.team
   const usage = controls.team
-    ? (dual ? '两支团队 · ' : '') + '额外使用本机额度'
+    ? guest
+      ? '远程团队 · 无需密钥'
+      : (dual ? '两支团队 · ' : '') + '额外使用本机额度'
     : mode === 'codex'
       ? dual
         ? '并行两版 · 使用本机额度'
@@ -858,7 +869,7 @@ export function Chat({
                       <Paperclip />
                       导入文本附件
                     </button>
-                    <button onClick={toggle}>
+                    <button disabled={oneVariant} onClick={toggle}>
                       <Columns2 />
                       双方案{dual && <Check />}
                     </button>
@@ -895,8 +906,8 @@ export function Chat({
                   </Menu>
                   <button
                     className="dual"
-                    disabled={busy}
-                    title="一次生成两种设计，可并排对比"
+                    disabled={busy || oneVariant}
+                    title={oneVariant ? '远程团队每次生成一个方案' : '一次生成两种设计，可并排对比'}
                     aria-pressed={dual}
                     onClick={toggle}
                   >
@@ -939,10 +950,18 @@ export function Chat({
               <strong>将交给 Codex 的任务为「{request.prompt}」</strong>
             ))}
           <span>
-            演示会将支持的任务类型、参数和本次上版网页发送到主理人的 Mac 与 Codex。<b>请勿输入敏感信息。</b>
+            {controls.team
+              ? '仅向主理人的 Mac 与 Codex 提交支持的任务参数，迭代由主机读取原版。' + deskTeamUsage
+              : '演示会将支持的任务类型、参数和本次上版网页发送到主理人的 Mac 与 Codex。'}
+            <b>请勿输入敏感信息。</b>
           </span>
           <span>
-            每位访客每天最多 6 次，UTC 00:00 刷新。{dual && <b>双方案用 2 次。</b>}
+            {guest.trial
+              ? guest.trialRetry
+                ? '验收专用 · 2 次团队任务和 1 次补测。'
+                : '验收专用 · 共 2 次团队任务。'
+              : '每位访客每天最多 6 次，UTC 00:00 刷新。'}
+            {dual && <b>双方案用 2 次。</b>}
             {remaining !== undefined && <b>剩余 {remaining} 次。</b>}
           </span>
         </small>

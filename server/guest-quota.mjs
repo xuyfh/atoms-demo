@@ -1,6 +1,6 @@
 const day = 86_400_000
 const burstWindow = 10_000
-const lease = 300_000
+const defaultLease = 300_000
 const cookieName = '__Host-forma-guest'
 
 function deny(message, wait, exhausted = false) {
@@ -33,9 +33,9 @@ export function guestSession(request) {
 export async function reserveGuest(
   request,
   env,
-  { daily = 24, perVisitor = 6, concurrency = 2, now = Date.now() } = {},
+  { daily = 24, perVisitor = 6, concurrency = 2, lease = defaultLease, now = Date.now() } = {},
 ) {
-  if (![daily, perVisitor, concurrency, now].every((n) => Number.isSafeInteger(n) && n >= 0))
+  if (!lease || ![daily, perVisitor, concurrency, lease, now].every((n) => Number.isSafeInteger(n) && n >= 0))
     throw Object.assign(Error('公开生成服务配置无效。'), { status: 503 })
   const today = Math.floor(now / day) * day
   const untilTomorrow = today + day - now

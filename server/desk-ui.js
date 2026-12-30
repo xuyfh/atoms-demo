@@ -1,6 +1,11 @@
 const el = (id) => document.getElementById(id)
 const site = '%%SITE%%'
 const gateway = site + '/desk-gateway'
+const acceptance = location.hash === '#acceptance'
+if (acceptance) {
+  el('invite').textContent = '创建两次验收邀请'
+  el('purpose').textContent = '仅本次验收，两次团队任务，UTC 零点过期。'
+}
 let relay,
   popup,
   stream,
@@ -92,7 +97,7 @@ window.addEventListener('message', (event) => {
   if (event.source !== el('relay').contentWindow && event.source !== popup) return
   relay = event.source
   if (stream) return
-  stream = new EventSource('/events')
+  stream = new EventSource('/events?team=1')
   stream.addEventListener('snapshot', (event) => {
     state = JSON.parse(event.data)
     paint()
@@ -117,7 +122,7 @@ async function control(action) {
   notice('')
   paint()
   try {
-    const reply = await post(action)
+    const reply = await post(action, action === 'invite' && acceptance ? { trial: true } : {})
     if (action === 'invite') {
       link = reply.link
       el('share').hidden = false

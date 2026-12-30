@@ -1,3 +1,4 @@
+import { digest } from './digest'
 import scenes, { type Scene } from 'virtual:forma-scenes'
 import { originalScene } from './original'
 import { decodePage, encodePage } from './share-codec'
@@ -7,10 +8,6 @@ const invalid = '作品引用的素材不完整，请重新获取链接。'
 const prefix = 'scene=1.'
 export const sceneFor = (key: string) => scenes.find((scene) => scene.key === key)
 
-export async function digest(text: string) {
-  const value = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
-  return Array.from(new Uint8Array(value), (byte) => byte.toString(16).padStart(2, '0')).join('')
-}
 function fill(template: string, images: string[]) {
   return template.replace(/\{\{image-(\d+)\}\}/g, (_, n) => images[Number(n) - 1])
 }

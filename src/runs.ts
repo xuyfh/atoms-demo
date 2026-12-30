@@ -87,7 +87,7 @@ function parseImage(raw: unknown, status: Step['status']): GeneratedImage | unde
 }
 
 // Treat transport frames as untrusted and persist only the display fields.
-function parseStep(raw: unknown): Step {
+export function parseStep(raw: unknown): Step {
   if (!raw || typeof raw !== 'object') throw Error(invalid)
   const { id, kind, title, detail, status, at, ended, actor, tasks, handoff, illustration, image } =
     raw as Partial<Step>
