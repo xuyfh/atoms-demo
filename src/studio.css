@@ -1022,3 +1022,18 @@
     opacity: 1;
   }
 }
+
+.app .top-actions .team-space-entry:has(span) {
+  width: auto;
+  padding-inline: 10px;
+  gap: 6px;
+  border-radius: 18px;
+}
+@media (max-width: 950px) {
+  .team-space-entry span {
+    display: none;
+  }
+  .app .top-actions .team-space-entry:has(span) {
+    padding-inline: 5px;
+  }
+}

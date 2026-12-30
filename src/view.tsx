@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Preview } from './Preview'
+import { cloud } from './cloud-api'
 import { viewerContent } from './publish'
 import { digest, quickPage, sceneFor } from './scenes'
 import type { PreviewUpgrade } from './original'
@@ -15,6 +16,18 @@ function Viewer() {
   useEffect(() => {
     const fragment = location.hash.slice(1)
     async function load() {
+      const site = new URLSearchParams(location.search).get('site') === '1'
+      if (site || /^live=[a-f0-9-]{36}$/.test(fragment)) {
+        const { html, name } = await cloud<{ html: string; name: string }>(
+          site ? '/site' : '/live/' + fragment.slice(5),
+        )
+        document.title = name
+        return setPage({
+          html,
+          id: 'site:' + (site ? location.hostname + ':' + (await digest(html)) : fragment),
+          local: false,
+        })
+      }
       const scene = fragment.startsWith('sample=1.') && sceneFor(fragment.slice('sample=1.'.length))
       if (scene) return setPage(await quickPage(scene))
       const { html, local } = await viewerContent(fragment)
@@ -29,14 +42,16 @@ function Viewer() {
   }, [])
   return (
     <main>
-      <nav>
-        <a href="./" target="_blank" rel="noopener noreferrer">
-          <img src="./mark.svg" alt="" />
-          Forma
-        </a>
-        <span>{page?.local ? '本机预览' : '用户分享的作品'}</span>
-        <small>{page?.local ? '此地址仅供本机临时预览' : '数据仅保存在此浏览器'}</small>
-      </nav>
+      {new URLSearchParams(location.search).get('site') !== '1' && (
+        <nav>
+          <a href="./" target="_blank" rel="noopener noreferrer">
+            <img src="./mark.svg" alt="" />
+            Forma
+          </a>
+          <span>{page?.local ? '本机预览' : '用户分享的作品'}</span>
+          <small>{page?.local ? '此地址仅供本机临时预览' : '数据仅保存在此浏览器'}</small>
+        </nav>
+      )}
       {warning && <aside role="alert">{warning}</aside>}
       {page ? (
         <Preview file={page} warn={warn} upgrade={page.upgrade} />

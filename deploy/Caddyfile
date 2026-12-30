@@ -1,0 +1,29 @@
+# Set FORMA_HOST to the studio hostname (e.g. studio.example.com).
+# Run the regular Node cloud server on 127.0.0.1:4173 with
+# FORMA_ORIGIN=https://studio.example.com and FORMA_DOMAIN_TARGET
+# pointing at this server. Keep the Codex CLI service private.
+{
+	servers {
+		strict_sni_host on
+	}
+	on_demand_tls {
+		ask http://127.0.0.1:4173/api/cloud/tls
+	}
+}
+
+(forma) {
+	respond /api/cloud/tls* 404
+	reverse_proxy 127.0.0.1:4173
+}
+
+{$FORMA_HOST} {
+	import forma
+}
+
+# TLS is restricted to published, DNS-verified application hostnames.
+https:// {
+	tls {
+		on_demand
+	}
+	import forma
+}

@@ -5,10 +5,12 @@
   "version": "1.0.0",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && node deploy/build-site.mjs",
+    "cloud": "npm run build && node server/index.mjs --cloud",
     "start": "node server/index.mjs",
     "codex": "npm run build && node server/index.mjs --codex",
     "test": "node --test tests/*.test.mjs",
+    "test:cloud": "node tests/cloud-browser.mjs",
     "test:browser": "node tests/browser.mjs",
     "test:publish": "node tests/publish-browser.mjs",
     "test:studio": "node tests/studio-browser.mjs",
@@ -17,6 +19,10 @@
     "test:extras": "node tests/scenes-browser.mjs && node tests/assets-detail-browser.mjs && node tests/toolpin-browser.mjs && node tests/large-share-browser.mjs"
   },
   "dependencies": {
+    "@codemirror/collab": "^6.1.1",
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.5",
     "lucide-react": "0.468.0",
     "parse5": "^7.3.0",
     "react": "^19.2.6",
@@ -26,6 +32,7 @@
   "devDependencies": {
     "@types/react": "^19.2.15",
     "@types/react-dom": "^19.2.3",
+    "esbuild": "^0.25.12",
     "playwright": "^1.56.0",
     "typescript": "5.9.3",
     "vite": "^6.4.2"

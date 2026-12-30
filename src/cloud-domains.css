@@ -1,0 +1,277 @@
+.cloud-domains {
+  --domain-blue: #4865fa;
+  --domain-line: #e5e6eb;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 100%;
+  min-width: 0;
+  container-type: inline-size;
+  font-size: 14px;
+  color: #20222a;
+  overflow-wrap: anywhere;
+}
+.cloud-domains .cd-title,
+.cloud-domains .cd-row,
+.cloud-domains a,
+.cloud-domains button,
+.cloud-domains .cd-version {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.cloud-domains .cd-row {
+  flex-wrap: wrap;
+}
+.cloud-domains .cd-title {
+  justify-content: space-between;
+}
+.cloud-domains h2 {
+  font-size: 17px;
+  line-height: 1.4;
+}
+.cloud-domains strong {
+  font-size: 15px;
+  font-weight: 600;
+  min-width: 0;
+}
+.cloud-domains p,
+.cloud-domains small {
+  font-size: 13px;
+  line-height: 1.65;
+  color: #686c7a;
+  margin: 0;
+}
+.cloud-domains a {
+  color: #3756dc;
+  text-decoration: none;
+  font-size: 13px;
+  gap: 3px;
+}
+.cloud-domains a:hover {
+  text-decoration: underline;
+}
+.cloud-domains .cd-row a {
+  margin-left: auto;
+}
+.cloud-domains svg {
+  width: 16px;
+  height: 16px;
+}
+.cloud-domains .cd-release,
+.cloud-domains .cd-domain,
+.cloud-domains .cd-confirm,
+.cloud-domains .cd-link {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 13px;
+}
+.cloud-domains .cd-release,
+.cloud-domains .cd-domain {
+  border: 1px solid var(--domain-line);
+  padding: clamp(13px, 4cqw, 22px);
+  border-radius: 16px;
+}
+.cloud-domains .cd-release {
+  background: #f6f8fe;
+  border-color: #edf0fb;
+  margin-bottom: 6px;
+}
+.cloud-domains .cd-glyph {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  color: #3955d0;
+  background: #e5eaff;
+}
+.cloud-domains .cd-glyph svg {
+  width: 20px;
+  height: 20px;
+}
+.cloud-domains .cd-status {
+  display: inline-block;
+  color: #636678;
+  background: #ebedf3;
+  border-radius: 16px;
+  font-size: 12px;
+  padding: 3px 9px;
+  white-space: nowrap;
+}
+.cloud-domains .cd-status.cd-active {
+  background: #e2f5ec;
+  color: #146440;
+}
+.cloud-domains button,
+.cloud-domains input,
+.cloud-domains select {
+  min-height: 35px;
+  min-width: 0;
+  border: 1px solid var(--domain-line);
+  border-radius: 9px;
+  color: inherit;
+  padding: 7px 11px;
+  font-size: 13px;
+  margin: 0;
+  background: white;
+}
+.cloud-domains button:hover:enabled {
+  background: #f9faff;
+  border-color: #c6cce1;
+}
+.cloud-domains button.cd-primary {
+  color: white;
+  background: var(--domain-blue);
+  border-color: transparent;
+}
+.cloud-domains button.cd-primary:hover:enabled {
+  background: #3453eb;
+  border-color: transparent;
+}
+.cloud-domains button.cd-danger {
+  background: #bc3434;
+  border-color: transparent;
+  color: white;
+}
+.cloud-domains button.cd-danger:hover:enabled {
+  background: #a02525;
+}
+.cloud-domains button:disabled {
+  opacity: 0.52;
+  cursor: not-allowed;
+}
+.cloud-domains .cd-version {
+  position: relative;
+  max-width: 100%;
+}
+.cloud-domains .cd-version select {
+  appearance: none;
+  max-width: 100%;
+  padding-right: 31px;
+  cursor: pointer;
+  text-overflow: ellipsis;
+}
+.cloud-domains .cd-version svg {
+  position: absolute;
+  right: 10px;
+  pointer-events: none;
+}
+.cloud-domains .cd-link {
+  padding-top: 14px;
+  border-top: 1px solid var(--domain-line);
+  gap: 8px;
+}
+.cloud-domains .cd-link strong {
+  font-size: 13px;
+}
+.cloud-domains .cd-host {
+  flex: 1 1 170px;
+}
+.cloud-domains .cd-warning,
+.cloud-domains .cd-hint,
+.cloud-domains .cd-confirm {
+  background: #fff6e6;
+  padding: 11px 14px;
+  font-size: 13px;
+  line-height: 1.65;
+  color: #82551c;
+  border-radius: 11px;
+}
+.cloud-domains .cd-confirm p {
+  color: inherit;
+}
+.cloud-domains .cd-warning {
+  background: #fff0ef;
+  color: #982d27;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.cloud-domains .cd-domain summary {
+  cursor: pointer;
+  font-size: 13px;
+  color: #3f58bc;
+}
+.cloud-domains .cd-domain details p {
+  margin-top: 8px;
+}
+.cloud-domains dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px 12px;
+  margin: 12px 0 0;
+}
+.cloud-domains dt {
+  font-size: 12px;
+  color: #626677;
+}
+.cloud-domains dd {
+  margin: 0;
+}
+.cloud-domains .cd-copy {
+  display: flex;
+  position: relative;
+  min-width: 0;
+}
+.cloud-domains .cd-copy input {
+  border-radius: 9px 0 0 9px;
+  flex: 1;
+  font-family: ui-monospace, monospace;
+  text-overflow: ellipsis;
+  font-size: 12px;
+}
+.cloud-domains .cd-copy input:focus {
+  text-overflow: clip;
+}
+.cloud-domains .cd-copy button {
+  border-radius: 0 9px 9px 0;
+  border-left: 0;
+  flex-shrink: 0;
+}
+.cloud-domains .cd-copy small {
+  position: absolute;
+  bottom: calc(100% + 3px);
+  right: 0;
+  color: white;
+  background: #333;
+  padding: 2px 9px;
+  border-radius: 7px;
+  font-size: 12px;
+}
+@container (max-width:410px) {
+  .cloud-domains dl {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 5px;
+  }
+  .cloud-domains dt:not(:first-child) {
+    margin-top: 4px;
+  }
+  .cloud-domains .cd-release .cd-status {
+    margin-left: auto;
+  }
+  .cloud-domains .cd-version {
+    width: 100%;
+  }
+  .cloud-domains .cd-version select {
+    width: 100%;
+  }
+}
+.cloud-domains .cd-domain label {
+  display: grid;
+  gap: 7px;
+  font-size: 13px;
+}
+.cloud-domains .cd-domain textarea {
+  resize: vertical;
+  border: 1px solid var(--domain-line);
+  border-radius: 9px;
+  background: #f8f9fb;
+  color: #43495b;
+  width: 100%;
+  margin: 0;
+  padding: 10px;
+  font-size: 13px;
+}

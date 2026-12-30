@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { lazy, Suspense, useState, useEffect, useRef, useCallback } from 'react'
 import { createRoot } from 'react-dom/client'
 import { MAX_HTML, PAGE_LIMIT_LABEL } from './limits.mjs'
 import {
@@ -13,6 +13,7 @@ import {
   ListChecks,
   Coffee,
   Share2,
+  UsersRound,
 } from 'lucide-react'
 import {
   current,
@@ -45,6 +46,11 @@ import type { DesignTarget, DesignMode } from './design'
 import './studio.css'
 import { sceneFor, type Progress } from './scenes'
 
+const CloudStudio = lazy(() => import('./CloudStudio'))
+const teamURL =
+  location.hostname === 'xuyfh.github.io'
+    ? 'https://forma-studio-team-0o2rsu.chummy-cedar-3514.chatgpt.site/?team=1'
+    : null
 const games = {
   async christmas(projects: Project[], recorded = false) {
     const { winterExample } = await import('./examples/winter')
@@ -120,6 +126,17 @@ function description(files: AppFile[], prev?: AppFile) {
   )
 }
 function App() {
+  const [inCloud, setCloud] = useState(new URLSearchParams(location.search).has('team'))
+  function startCloud() {
+    if (teamURL) {
+      window.open(teamURL, '_blank', 'noopener,noreferrer')
+      return
+    }
+    history.replaceState(null, '', '?team=1')
+    setModal(null)
+    setCloud(true)
+  }
+
   const [openingScene, setOpeningScene] = useState<{ key: SceneKey; percent: number; error?: boolean }>()
   async function loadSceneProject(key: SceneKey, items: Project[]) {
     setOpeningScene({ key, percent: 0 })
@@ -285,6 +302,39 @@ function App() {
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
   }, [])
+  if (inCloud && project)
+    return (
+      <Suspense fallback={<div className="loading">正在连接协作服务…</div>}>
+        <CloudStudio
+          source={file ? { html: file.html, name: project.name } : undefined}
+          exit={() => {
+            history.replaceState(null, '', location.pathname)
+            setCloud(false)
+          }}
+          importFile={(name, html) => {
+            const draft = blank()
+            const id = uid()
+            open({
+              ...draft,
+              name,
+              active: 0,
+              versions: [
+                {
+                  id: uid(),
+                  time: Date.now(),
+                  prompt: '从协作项目导入',
+                  summary: '已保存独立副本，后续本机编辑不会改变团队文稿。',
+                  chosen: 0,
+                  files: [{ id, model: '协作副本', title: name, html, opts: { variant: 'A' } }],
+                },
+              ],
+            })
+            history.replaceState(null, '', location.pathname)
+            setCloud(false)
+          }}
+        />
+      </Suspense>
+    )
   if (openingScene) {
     const { key, percent, error } = openingScene
     const scene = sceneFor(key + '-1')!
@@ -769,6 +819,16 @@ function App() {
           )}
         </div>
         <div className="top-actions">
+          <button
+            className="icon team-space-entry"
+            aria-label="协作空间"
+            title="协作空间 · 成员、数据库与域名"
+            onClick={startCloud}
+            disabled={busy || !!building}
+          >
+            <UsersRound />
+            {home && <span>协作空间</span>}
+          </button>
           {building && !file && (
             <>
               <button className="share-button" disabled aria-label="分享">
@@ -946,6 +1006,12 @@ function App() {
       {modal === 'share' && file && (
         <Dialog className="publication sharing" title="分享作品" onClose={close}>
           <p>将「{file.title}」的当前版本发给其他人。</p>
+          <button onClick={startCloud}>
+            <UsersRound />
+            <span>
+              邀请协作者<small>共同编辑、设置权限，管理项目数据库和域名。</small>
+            </span>
+          </button>
           <button onClick={publish}>
             <Share2 />
             <span>
@@ -958,7 +1024,7 @@ function App() {
               导出 HTML 文件<small>保存为独立网页，可离线打开或自行发送。</small>
             </span>
           </button>
-          <small>两种方式都不包含项目对话和预览中填写的数据。</small>
+          <small>分享与导出不包含项目对话和预览中填写的数据。</small>
         </Dialog>
       )}
       {modal === 'projects' && (

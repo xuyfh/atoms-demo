@@ -1,0 +1,310 @@
+.cloud-data {
+  --fdb-blue: #4665f7;
+  --fdb-border: #e6e7ec;
+  --fdb-text: #24252b;
+  --fdb-muted: #727580;
+  color: var(--fdb-text);
+  font-size: 14px;
+  line-height: 1.5;
+  min-width: 0;
+  width: 100%;
+  overflow-wrap: anywhere;
+  container-type: inline-size;
+}
+.cloud-data [hidden] {
+  display: none;
+}
+.cloud-data .fdb-line,
+.cloud-data .fdb-heading,
+.cloud-data .fdb-record,
+.cloud-data .fdb-pages,
+.cloud-data .fdb-actions,
+.cloud-data .fdb-bind {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.cloud-data .fdb-line {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+.cloud-data .fdb-heading strong {
+  font-size: 17px;
+  font-weight: 600;
+}
+.cloud-data .fdb-heading svg {
+  color: var(--fdb-blue);
+  width: 19px;
+  height: 19px;
+}
+.cloud-data .fdb-heading span {
+  color: #435ebc;
+  font-size: 11px;
+  border-radius: 18px;
+  background: #eef2ff;
+  padding: 3px 7px;
+}
+.cloud-data small {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--fdb-muted);
+}
+.cloud-data button {
+  font-size: 13px;
+  background: white;
+  border-radius: 9px;
+  border: 1px solid var(--fdb-border);
+  min-height: 33px;
+  padding: 6px 11px;
+  gap: 5px;
+  color: var(--fdb-text);
+}
+.cloud-data button:enabled:hover {
+  background: #f4f6fa;
+}
+.cloud-data button svg {
+  width: 15px;
+  height: 15px;
+}
+.cloud-data .fdb-icon {
+  background: transparent;
+  width: 30px;
+  min-height: 30px;
+  flex: none;
+  border: none;
+  color: #63656e;
+  padding: 4px;
+}
+.cloud-data .fdb-icon:disabled {
+  opacity: 0.4;
+}
+.cloud-data .fdb-blue {
+  background: var(--fdb-blue);
+  color: white;
+  border-color: transparent;
+}
+.cloud-data .fdb-blue:enabled:hover {
+  background: #344edf;
+}
+.cloud-data .fdb-danger {
+  background: #c43738;
+  color: white;
+  border-color: transparent;
+}
+.cloud-data .fdb-danger:enabled:hover {
+  background: #a6282e;
+}
+.cloud-data .fdb-pick,
+.cloud-data .fdb-search {
+  align-items: center;
+  gap: 6px;
+}
+.cloud-data .fdb-pick label,
+.cloud-data .fdb-search label {
+  display: flex;
+  gap: 7px;
+  padding-left: 10px;
+  align-items: center;
+  border: 1px solid var(--fdb-border);
+  border-radius: 9px;
+  min-width: 0;
+  flex: 1;
+  color: var(--fdb-muted);
+}
+.cloud-data .fdb-pick label:focus-within,
+.cloud-data .fdb-search label:focus-within {
+  border-color: var(--fdb-blue);
+}
+.cloud-data .fdb-search input,
+.cloud-data .fdb-pick select {
+  border: 0;
+  background: transparent;
+  outline: none;
+  color: var(--fdb-text);
+  font-size: 13px;
+  height: 33px;
+  width: 100%;
+  min-width: 0;
+  padding: 0 8px 0 0;
+  text-overflow: ellipsis;
+  margin: 0;
+}
+.cloud-data .fdb-pick select {
+  cursor: pointer;
+}
+.cloud-data .fdb-pick svg,
+.cloud-data .fdb-search svg {
+  width: 15px;
+  height: 15px;
+}
+.cloud-data .fdb-rows {
+  background: white;
+  border: 1px solid var(--fdb-border);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.cloud-data .fdb-record {
+  gap: 3px;
+  padding: 7px;
+}
+.cloud-data .fdb-record + .fdb-record {
+  border-top: 1px solid var(--fdb-border);
+}
+.cloud-data .fdb-open {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  border: none;
+  padding: 6px 7px;
+}
+.cloud-data .fdb-open code,
+.cloud-data .fdb-open small {
+  display: block;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.cloud-data .fdb-open small {
+  margin-top: 4px;
+}
+.cloud-data .fdb-pages {
+  margin-top: 6px;
+  font-size: 13px;
+  margin-bottom: 12px;
+}
+.cloud-data .fdb-pages small {
+  margin-right: auto;
+}
+.cloud-data .fdb-bind {
+  background: #f6f8fc;
+  border-radius: 11px;
+  padding: 12px;
+  gap: 12px;
+}
+.cloud-data .fdb-bind button {
+  flex-shrink: 0;
+}
+.cloud-data .fdb-bind code {
+  color: #495779;
+}
+.cloud-data .fdb-blank {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 30px 14px;
+  background: #fafbfc;
+  color: var(--fdb-muted);
+  border-radius: 12px;
+  font-size: 13px;
+}
+.cloud-data .fdb-blank > svg {
+  width: 32px;
+  height: 32px;
+  color: #677bec;
+  stroke-width: 1.4;
+}
+.cloud-data .fdb-blank strong {
+  color: var(--fdb-text);
+  font-size: 15px;
+}
+.cloud-data .fdb-blank p {
+  margin: 0 0 6px;
+}
+.cloud-data .fdb-editor {
+  padding: 14px;
+  background: #fafbfc;
+  border: 1px solid var(--fdb-border);
+  border-radius: 12px;
+}
+.cloud-data .fdb-editor > code {
+  font-size: 11px;
+  color: var(--fdb-muted);
+}
+.cloud-data .fdb-editor form {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+}
+.cloud-data .fdb-editor label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  font-size: 13px;
+}
+.cloud-data .fdb-editor input,
+.cloud-data .fdb-editor textarea {
+  margin: 0;
+  width: 100%;
+  min-width: 0;
+  color: var(--fdb-text);
+  border-radius: 8px;
+  background: white;
+  border: 1px solid #d9dce4;
+  padding: 9px 11px;
+}
+.cloud-data .fdb-editor textarea {
+  min-height: 160px;
+  resize: vertical;
+  font:
+    13px/1.6 ui-monospace,
+    monospace;
+}
+.cloud-data .fdb-editor pre {
+  margin: 0;
+  max-height: 170px;
+  min-width: 0;
+  padding: 10px;
+  background: white;
+  border-radius: 7px;
+  overflow: auto;
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+.cloud-data .fdb-actions {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+.cloud-data [role='alert'],
+.cloud-data [role='status'] {
+  padding: 8px;
+  background: #fff4f0;
+  color: #a73930;
+  border-radius: 9px;
+  font-size: 13px;
+  margin: 4px 0;
+}
+@container (max-width: 450px) {
+  .cloud-data .fdb-pick label {
+    flex-basis: 100%;
+  }
+  .cloud-data .fdb-pick > button:last-child {
+    margin-left: auto;
+  }
+  .cloud-data .fdb-pick {
+    justify-content: flex-start;
+  }
+  .cloud-data .fdb-bind {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .cloud-data .fdb-editor {
+    padding: 11px;
+  }
+}
+@container (max-width: 260px) {
+  .cloud-data .fdb-search label {
+    flex-basis: 100%;
+  }
+  .cloud-data .fdb-search {
+    justify-content: flex-end;
+  }
+  .cloud-data .fdb-heading {
+    flex-wrap: wrap;
+  }
+}

@@ -1,0 +1,194 @@
+.cloud-members {
+  width: 100%;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+  container-type: inline-size;
+  font-size: 14px;
+  color: #20222a;
+  overflow-wrap: anywhere;
+}
+.cloud-members h2,
+.cloud-members h3,
+.cloud-members .members-line {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  margin: 0;
+}
+.cloud-members h2 {
+  font-size: 17px;
+  line-height: 1.4;
+}
+.cloud-members h2 svg {
+  color: #4865fa;
+  width: 20px;
+  height: 20px;
+}
+.cloud-members h3 {
+  font-size: 15px;
+  font-weight: 600;
+  margin-bottom: 5px;
+  justify-content: space-between;
+}
+.cloud-members p,
+.cloud-members small {
+  font-size: 13px;
+  color: #686c7a;
+  line-height: 1.55;
+}
+.cloud-members .members-create {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: minmax(0, 1fr);
+  background: #f6f8fe;
+  border: 1px solid #edf0fb;
+  border-radius: 16px;
+  padding: clamp(13px, 4cqw, 22px);
+}
+.cloud-members .members-create .members-line {
+  flex-wrap: wrap;
+}
+.cloud-members button,
+.cloud-members input,
+.cloud-members select {
+  min-height: 35px;
+  padding: 6px 11px;
+  font-size: 13px;
+  line-height: 1.4;
+  background: #fff;
+  border: 1px solid #e2e4ec;
+  border-radius: 9px;
+}
+.cloud-members select {
+  cursor: pointer;
+  max-width: 100%;
+}
+.cloud-members button:hover:enabled {
+  background: #f3f5fb;
+  border-color: #d1d5e3;
+}
+.cloud-members .members-create select {
+  flex: 1;
+}
+.cloud-members button.members-primary {
+  background: #4865fa;
+  color: white;
+  border-color: transparent;
+}
+.cloud-members button.members-primary:hover:enabled {
+  background: #3856ec;
+  border-color: transparent;
+}
+.cloud-members .members-link {
+  padding-top: 10px;
+  border-top: 1px solid #e2e6f5;
+}
+.cloud-members .members-link input {
+  flex: 1;
+  min-width: 62px;
+  color: #4b5368;
+}
+.cloud-members .members-link button {
+  color: #3756da;
+}
+.cloud-members .members-item {
+  padding: 12px 0;
+}
+.cloud-members .members-item + .members-item {
+  border-top: 1px solid #eceef3;
+}
+.cloud-members .members-avatar {
+  width: 35px;
+  height: 35px;
+  border-radius: 50%;
+  flex: none;
+  display: grid;
+  place-items: center;
+  background: #e8edff;
+  color: #3756da;
+  font-weight: 600;
+}
+.cloud-members .members-info {
+  flex: 1;
+  min-width: 0;
+}
+.cloud-members .members-info small {
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.cloud-members .members-here::before,
+.cloud-members .members-away::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #c7c9d2;
+}
+.cloud-members .members-here::before {
+  background: #24b47e;
+}
+.cloud-members .members-badge {
+  border-radius: 15px;
+  padding: 3px 10px;
+  font-size: 12px;
+  color: #52596b;
+  background: #f1f2f6;
+}
+.cloud-members .members-remove {
+  padding: 0;
+  width: 34px;
+  border-color: transparent;
+  color: #747888;
+}
+.cloud-members .members-confirm {
+  margin-top: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #f6f7fa;
+}
+.cloud-members .members-confirm p {
+  flex: 1 1 145px;
+  color: #35394a;
+}
+.cloud-members .members-confirm .members-line {
+  margin-left: auto;
+}
+.cloud-members .members-error,
+.cloud-members .members-remove:hover:enabled,
+.cloud-members .members-danger,
+.cloud-members .members-danger:hover:enabled {
+  color: #b13f40;
+}
+.cloud-members .members-danger:hover:enabled,
+.cloud-members .members-remove:hover:enabled {
+  background: #fff1f0;
+  border-color: #ffc9c7;
+}
+@container (max-width:298px) {
+  .cloud-members .members-avatar {
+    display: none;
+  }
+  .cloud-members .members-line {
+    gap: 6px;
+  }
+  .cloud-members .members-create select,
+  .cloud-members .members-create button.members-primary {
+    flex: 1 0 100%;
+  }
+  .cloud-members .members-link input {
+    flex-basis: 100%;
+  }
+  .cloud-members .members-link button {
+    width: 100%;
+  }
+}
