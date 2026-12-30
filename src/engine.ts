@@ -1,4 +1,5 @@
 import { check } from './sandbox'
+import { prepareGuestPage } from './guest-assets.mjs'
 import { buildPrompt } from './buildPrompt.mjs'
 import { MAX_HTML, PAGE_LIMIT_LABEL } from './limits.mjs'
 import type { Actor } from './team'
@@ -159,41 +160,75 @@ export type Service = {
   a: string
   b: string
 }
+export type GuestAccess = {
+  provider: 'OpenAI' | 'OpenRouter'
+  perVisitor: number
+  daily: number
+  expiresAt: number
+}
+type GenerationService = Service & { guest?: { onRemaining: (count: number) => void } }
 export const defaults: Service = { mode: 'local', provider: 'DeepSeek', key: '', a: 'deepseek-chat', b: '' }
-export type Capabilities = { models: string[]; codex: boolean; team: boolean }
+export type Capabilities = {
+  models: string[]
+  codex: boolean
+  team: boolean
+  guest?: GuestAccess
+  guestUnavailable?: string
+}
 export const offline: Capabilities = { models: [], codex: false, team: false }
+function validGuest(value: unknown): value is GuestAccess {
+  if (!value || typeof value !== 'object') return false
+  const { provider, perVisitor, daily, expiresAt } = value as Partial<GuestAccess>
+  return (
+    (provider === 'OpenRouter' || provider === 'OpenAI') &&
+    [perVisitor, daily, expiresAt].every((n) => typeof n === 'number' && Number.isSafeInteger(n) && n > 0)
+  )
+}
 export async function config(): Promise<Capabilities> {
   if (location.hostname.endsWith('.github.io')) return offline
+  const fallback = location.hostname.endsWith('.chatgpt.site')
+    ? { ...offline, guestUnavailable: '暂时连不上在线 Codex。已启用本地引擎，可刷新页面重新连接。' }
+    : offline
   try {
     const response = await fetch('./api/config', {
       signal: AbortSignal.timeout(4500),
       cache: 'no-store',
       redirect: 'error',
     })
-    if (!response.ok) return offline
+    if (!response.ok) return fallback
     const body = await response.json()
     const models =
       body?.available === true && Array.isArray(body.models)
         ? body.models.filter((m: unknown): m is string => typeof m === 'string' && !!m.trim())
         : []
+    if (body?.publicCodex === true) {
+      // Hosted generation never grants access to the local CLI, teams or share bridge.
+      if (!models.length || !validGuest(body.guest)) return fallback
+      return { ...offline, models, guest: body.guest }
+    }
+    if (body?.available === false && typeof body.guestUnavailable === 'string')
+      return { ...offline, guestUnavailable: body.guestUnavailable }
     return { models, codex: body?.codex === true, team: body?.codex === true && body?.team === true }
   } catch {
-    return offline
+    return fallback
   }
 }
 async function remote(
   prompt: string,
   previous: AppFile | undefined,
   variant: Variant,
-  service: Service,
+  service: GenerationService,
   signal: AbortSignal,
   report: Report,
   draft?: (html: string) => void,
 ): Promise<AppFile> {
   const direct = service.mode === 'direct'
   const codex = service.mode === 'codex'
+  const guest = service.mode === 'cloud' ? service.guest : undefined
+  const streaming = codex || !!guest
   const model = variant === 'B' && service.b.trim() ? service.b.trim() : service.a.trim()
-  const source = previous?.html
+  const prepared = guest ? prepareGuestPage(previous?.html) : undefined
+  const source = prepared ? prepared.source : previous?.html
   const body = direct
     ? {
         model,
@@ -212,30 +247,39 @@ async function remote(
       }
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
   if (direct) headers.Authorization = 'Bearer ' + service.key.trim()
-  if (codex) headers.Accept = 'application/x-ndjson'
-  const complete = !codex ? startStep(report, 'generate', previous ? '修改网页' : '生成网页') : null
+  if (streaming) headers.Accept = 'application/x-ndjson'
+  const complete = !streaming ? startStep(report, 'generate', previous ? '修改网页' : '生成网页') : null
   const response = await fetch(direct ? providers[service.provider] : './api/generate', {
     method: 'POST',
     headers,
     body: JSON.stringify(body),
     signal: AbortSignal.any([
       signal,
-      AbortSignal.timeout(codex ? (service.team ? 930_000 : 630_000) : 105_000),
+      AbortSignal.timeout(codex ? (service.team ? 930_000 : 630_000) : guest ? 195_000 : 105_000),
     ]),
     redirect: 'error',
-    credentials: 'omit',
+    credentials: guest ? 'same-origin' : 'omit',
   })
+  const remaining = response.headers.get('X-Forma-Remaining')
+  if (guest && remaining && /^\d+$/.test(remaining) && Number.isSafeInteger(Number(remaining)))
+    guest.onRemaining(Number(remaining))
   const result =
-    codex && response.ok && response.headers.get('content-type')?.split(';')[0] === 'application/x-ndjson'
+    streaming && response.ok && response.headers.get('content-type')?.split(';')[0] === 'application/x-ndjson'
       ? await readGeneration(response, report, service.team ? draft : undefined)
       : await response.json().catch(() => null)
   if (!response.ok)
     throw Error(
       !direct && typeof result?.error === 'string'
         ? result.error
-        : '模型请求失败（' + response.status + '），请检查密钥、模型名称或额度。',
+        : guest
+          ? '在线 Codex 请求失败（' + response.status + '），请稍后重试或切换到本地引擎。'
+          : '模型请求失败（' + response.status + '），请检查密钥、模型名称或额度。',
     )
-  const raw = direct ? result?.choices?.[0]?.message?.content : result?.html
+  const raw = direct
+    ? result?.choices?.[0]?.message?.content
+    : prepared && typeof result?.html === 'string'
+      ? prepared.restore(result.html)
+      : result?.html
   const html =
     typeof raw === 'string' ? raw.match(/(?:<!doctype html>\s*)?<html[\s\S]*?<\/html>/i)?.[0] : undefined
   if (!html || !/<script[\s>]/i.test(html)) throw Error('返回的网页不完整或没有交互脚本，请重试。')
@@ -254,7 +298,7 @@ export async function generate(
   previous: AppFile | undefined,
   variant: Variant,
   dual: boolean,
-  service: Service,
+  service: GenerationService,
   signal: AbortSignal,
   report: Report,
   draft?: (html: string) => void,

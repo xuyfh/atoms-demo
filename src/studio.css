@@ -108,6 +108,78 @@
 .top-actions .share-button:hover {
   background: #eee;
 }
+.codex-link,
+.codex-home {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--violet);
+  font-weight: 550;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.codex-link {
+  padding: 0 12px;
+  height: 30px;
+  border-radius: 20px;
+  background: var(--soft);
+  font-size: 13px;
+}
+.codex-link:hover {
+  background: #dce3ff;
+}
+.codex-link svg,
+.codex-home svg {
+  width: 15px;
+}
+.codex-home {
+  margin-top: 8px;
+}
+.codex-home:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.guest-help {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  flex-shrink: 0;
+  padding: 0 12px 10px;
+  text-align: center;
+  font-size: 11px;
+  color: #63656e;
+  line-height: 1.55;
+}
+.guest-help b,
+.problem .try-local {
+  color: #374fc4;
+}
+.problem .try-local {
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.problem .try-local + button {
+  margin-left: 0;
+}
+.landing .guest-help {
+  font-size: 12px;
+}
+@media (max-width: 540px) {
+  .codex-link svg {
+    display: none;
+  }
+  .codex-link {
+    padding-inline: 7px;
+    font-size: 12px;
+  }
+}
+@media (max-width: 420px) {
+  .app:has(.codex-link) header .sample,
+  .app:has(.codex-link):not(.home) .brand {
+    display: none;
+  }
+}
 .app .split {
   grid-template-columns: var(--left) minmax(0, 1fr);
 }

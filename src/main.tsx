@@ -13,6 +13,7 @@ import {
   ListChecks,
   Coffee,
   Share2,
+  Sparkles,
   UsersRound,
 } from 'lucide-react'
 import {
@@ -28,7 +29,7 @@ import {
 } from './model'
 import { finish, newRun, updateStep } from './runs'
 import { cloneLayers } from './layers'
-import { config, defaults, generate, offline, seed, type Service } from './engine'
+import { config, defaults, generate, offline, seed, type Service, type Capabilities } from './engine'
 import { loadProjects, saveProject, removeProject, inheritState } from './store'
 import { BuildWorkspace } from './BuildWorkspace'
 import type { Playback } from './Timeline'
@@ -47,10 +48,9 @@ import './studio.css'
 import { sceneFor, type Progress } from './scenes'
 
 const CloudStudio = lazy(() => import('./CloudStudio'))
-const teamURL =
-  location.hostname === 'xuyfh.github.io'
-    ? 'https://forma-studio-team-0o2rsu.chummy-cedar-3514.chatgpt.site/?team=1'
-    : null
+const hostedStudio = 'https://forma-studio-team-0o2rsu.chummy-cedar-3514.chatgpt.site/'
+const pages = location.hostname === 'xuyfh.github.io'
+const onlineCodex = pages ? hostedStudio + '?home' : undefined
 const games = {
   async christmas(projects: Project[], recorded = false) {
     const { winterExample } = await import('./examples/winter')
@@ -95,8 +95,7 @@ function draftProject(projects: Project[]) {
   return projects.find((p) => !p.versions.length && !p.lastAttempt && p.name === '未命名项目') ?? blank()
 }
 
-function restoreMode(models: string[]): Service['mode'] {
-  // This is only called when the local server has explicitly enabled Codex.
+function restoreMode({ models, guest }: Capabilities): Service['mode'] {
   try {
     const prior = sessionStorage.getItem(modeKey)
     if (prior === 'local') return 'local'
@@ -104,7 +103,7 @@ function restoreMode(models: string[]): Service['mode'] {
   } catch {
     // Storage may be blocked. Keep the current choice in React state only.
   }
-  return 'codex'
+  return guest ? 'cloud' : 'codex'
 }
 function errorText(err: unknown) {
   if (err instanceof TypeError) return '无法连接模型服务，请检查网络或跨域访问设置，亦可切换到本地引擎。'
@@ -128,8 +127,8 @@ function description(files: AppFile[], prev?: AppFile) {
 function App() {
   const [inCloud, setCloud] = useState(new URLSearchParams(location.search).has('team'))
   function startCloud() {
-    if (teamURL) {
-      window.open(teamURL, '_blank', 'noopener,noreferrer')
+    if (pages) {
+      window.open(hostedStudio + '?team=1', '_blank', 'noopener,noreferrer')
       return
     }
     history.replaceState(null, '', '?team=1')
@@ -164,7 +163,8 @@ function App() {
   const [collapsed, collapse] = useState(false)
   const [full, expand] = useState(false)
   const [pane, setPane] = useState<'chat' | 'work'>('work')
-  const [{ models, codex, team: available }, setCapabilities] = useState(offline)
+  const [{ models, codex, team: available, guest, guestUnavailable }, setCapabilities] = useState(offline)
+  const [remaining, setRemaining] = useState<number>()
   const [team, setTeamMode] = useState(false)
   const [recipient, setRecipient] = useState<Actor>()
   function setTeam(on: boolean) {
@@ -230,16 +230,22 @@ function App() {
     const params = new URLSearchParams(location.search)
     const example = params.get('example')
     const useExample = findExample(example, params.get('version'))
-    const startHome = params.has('home')
-    config().then((capabilities) => {
+    let startHome = params.has('home')
+    const connected = config().then((capabilities) => {
       setCapabilities(capabilities)
-      if (capabilities.codex) {
-        const mode = restoreMode(capabilities.models)
+      if (capabilities.codex || capabilities.guest) {
+        const mode = restoreMode(capabilities)
         setService((current) => current ?? { ...defaults, mode })
       }
+      return capabilities
     })
-    loadProjects()
-      .then(async (saved) => {
+    // Resolve the model before presenting the first send button. A slow config
+    // response must not send the visitor's first prompt to a different engine.
+    Promise.all([connected, loadProjects().catch(() => undefined)])
+      .then(async ([capabilities, saved]) => {
+        if ((capabilities.guest || capabilities.guestUnavailable) && !saved?.length && !params.has('team'))
+          startHome = true
+        if (!saved) throw Error('项目存储不可用。')
         const all = saved.map((item) => {
           const p = withRecording(item)
           if (p !== item) {
@@ -396,6 +402,19 @@ function App() {
   }
   function close() {
     setModal(null)
+  }
+  function applyService(next: Service) {
+    if (next.mode !== 'codex') setTeam(false)
+    setService(next)
+    try {
+      // A direct API key is never persisted. Refresh returns it to offline mode.
+      sessionStorage.setItem(modeKey, next.mode === 'direct' ? 'local' : next.mode)
+    } catch {
+      // A blocked browser still retains the selection until refresh.
+    }
+    close()
+    issue('')
+    warn('模型设置已更新')
   }
   function switchDesign(next: DesignMode) {
     preview(null)
@@ -575,7 +594,18 @@ function App() {
     issue('')
     const coordinated = team && available && service.mode === 'codex'
     const agent = coordinated && !queued ? recipient : undefined
-    const provider = coordinated ? { ...service, team: true, recipient: agent } : service
+    const visitor = service.mode === 'cloud' && !!guest
+    if (visitor) setRemaining(undefined)
+    // Parallel A/B responses can arrive out of order. Use the lower balance
+    // returned by the server for this submission, including failed attempts.
+    function onRemaining(value: number) {
+      setRemaining((prior) => Math.min(prior ?? value, value))
+    }
+    const provider = coordinated
+      ? { ...service, team: true, recipient: agent }
+      : visitor
+        ? { ...service, guest: { onRemaining } }
+        : service
     const variants = dual ? (['A', 'B'] as const) : (['A'] as const)
     const id = uid()
     const runs = variants.map((v, i) =>
@@ -588,6 +618,7 @@ function App() {
             : coordinated
               ? 'Codex CLI · 团队'
               : model,
+        visitor,
       ),
     )
     // Each request owns its records. Only publish immutable snapshots to React.
@@ -819,6 +850,18 @@ function App() {
           )}
         </div>
         <div className="top-actions">
+          {onlineCodex && (
+            <a
+              className="codex-link"
+              href={onlineCodex}
+              rel="noopener noreferrer"
+              target="_blank"
+              title="查看云端 Codex 体验状态，当前项目留在此处"
+            >
+              <Sparkles />
+              云端工作台
+            </a>
+          )}
           <button
             className="icon team-space-entry"
             aria-label="协作空间"
@@ -955,6 +998,11 @@ function App() {
           recent={projects.filter((p) => p.id !== project.id && p.versions.length > 0).slice(0, 6)}
           selectProject={open}
           mode={service.mode}
+          guest={service.mode === 'cloud' ? guest : undefined}
+          guestUnavailable={service.mode === 'local' ? guestUnavailable : undefined}
+          onlineCodex={onlineCodex}
+          remaining={remaining}
+          useLocal={() => applyService(defaults)}
           clear={() => issue('')}
           open={(i) => {
             choose(i, true)
@@ -1031,22 +1079,7 @@ function App() {
         <Projects {...{ projects, rename, remove, create, close }} selected={project.id} select={open} />
       )}
       {modal === 'settings' && (
-        <Settings
-          {...{ service, models, codex, close }}
-          onSave={(s) => {
-            if (s.mode !== 'codex') setTeam(false)
-            setService(s)
-            try {
-              // A direct API key is never persisted. Refresh returns it to offline mode.
-              sessionStorage.setItem(modeKey, s.mode === 'direct' ? 'local' : s.mode)
-            } catch {
-              // A blocked browser still retains the selection until refresh.
-            }
-            close()
-            issue('')
-            warn('模型设置已更新')
-          }}
-        />
+        <Settings {...{ service, models, codex, guest, close }} onSave={applyService} />
       )}
       {modal === 'history' && <HistoryList project={project} choose={choose} close={close} />}
       {modal === 'publish' && file && (

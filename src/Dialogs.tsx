@@ -18,7 +18,7 @@ import {
   Folder,
   RotateCcw,
 } from 'lucide-react'
-import { providers, type Service } from './engine'
+import { providers, type GuestAccess, type Service } from './engine'
 import type { Project, Revision, Mode, GeneratedImage } from './model'
 import { teamUsage } from './team'
 import { imageFormat } from './inline-image.mjs'
@@ -220,12 +220,14 @@ export function Settings({
   service,
   models,
   codex,
+  guest,
   onSave,
   close,
 }: {
   service: Service
   models: string[]
   codex: boolean
+  guest?: GuestAccess
   onSave: (s: Service) => void
   close: () => void
 }) {
@@ -243,7 +245,14 @@ export function Settings({
         ]
       : []),
     ...(models.length
-      ? [{ id: 'cloud' as const, label: '服务端模型', icon: <Server />, sub: models.join(' / ') }]
+      ? [
+          {
+            id: 'cloud' as const,
+            label: guest ? '在线 Codex' : '服务端模型',
+            icon: <Server />,
+            sub: models.join(' / ') + (guest ? ' · 免登录，无需 API Key' : ''),
+          },
+        ]
       : []),
     { id: 'direct', label: '连接大模型', icon: <Globe />, sub: '自带 API Key · 自由生成与多轮修改' },
   ]
@@ -283,7 +292,21 @@ export function Settings({
             次生图。开礼盒游戏会在原背景左右各扩图一次，最终得到全景背景、盒身、盒盖和奖品 4 份素材。
           </p>
         )}
-        {s.mode === 'cloud' && (
+        {s.mode === 'cloud' && guest && (
+          <>
+            <p className="muted">
+              本站通过 {guest.provider} 调用 {models[0]}
+              。需求和当前网页源码会发送给模型，请先移除敏感信息。作品和历史版本保存在此浏览器。
+            </p>
+            <p className="muted">
+              每位访客每天最多 {guest.perVisitor} 次，全站每天共享 {guest.daily} 次，UTC 00:00
+              刷新。双方案使用 2 次，已受理的请求即使停止或失败也会计次。体验截至{' '}
+              {new Date(guest.expiresAt).toLocaleString('zh-CN', { dateStyle: 'medium', timeStyle: 'short' })}
+              （本地时间）。
+            </p>
+          </>
+        )}
+        {s.mode === 'cloud' && !guest && (
           <p className="muted">需求与当前版本源码会发送给本站配置的模型。双方案模式会分别请求两次。</p>
         )}
         {s.mode === 'direct' && (

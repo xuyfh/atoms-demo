@@ -402,7 +402,7 @@ export function Timeline({
   }, [live, onResize])
 
   if (!run) return null
-  const isCodex = agent === 'Codex CLI' || agent === 'Codex CLI · 回放'
+  const isCodex = run.publicCodex || agent === 'Codex CLI' || agent === 'Codex CLI · 回放'
   const Status = states[run.status].icon
   const count = run.steps.filter(
     (step) => step.kind !== 'message' && (step.status === 'done' || step.status === 'failed'),

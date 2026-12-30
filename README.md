@@ -1,6 +1,6 @@
 # Forma
 
-[打开在线工作台](https://xuyfh.github.io/atoms-demo/) · [从新项目开始](https://xuyfh.github.io/atoms-demo/?home) · [进入协作空间](https://forma-studio-team-0o2rsu.chummy-cedar-3514.chatgpt.site/?team=1) · [协作说明](#协作空间) · [自托管与域名](#启动协作服务)
+[打开在线工作台](https://xuyfh.github.io/atoms-demo/) · [在线生成体验](https://forma-studio-team-0o2rsu.chummy-cedar-3514.chatgpt.site/?home) · [从新项目开始](https://xuyfh.github.io/atoms-demo/?home) · [进入协作空间](https://forma-studio-team-0o2rsu.chummy-cedar-3514.chatgpt.site/?team=1) · [协作说明](#协作空间) · [自托管与域名](#启动协作服务)
 
 用一句话生成能交互的网页，在同一个工作台里试用两种设计、调整细节、回到历史版本，发布作品链接，或导出单文件 HTML。初次打开显示一份可直接编辑的富士山行程。
 
@@ -149,9 +149,19 @@
 | 本机 Codex CLI | 用已登录的 CLI 生成网页或继续修改，限本机显式启动 | 同一账号并行运行两个方向，分别使用额度 |
 | 自托管服务 | 由 Node 服务或 Vercel 函数调用配置的兼容模型，检查输出并在格式失败时尝试一次修复 | 两个并发请求，分别使用配置的模型 |
 
-GitHub Pages 与 ChatGPT Sites 的个人工作台只运行前两种方式，没有共享模型密钥。本地引擎使用规则，不提供通用大模型推理。可尝试「4 月 18 日开始的富士山四日游」「专注 40 分钟，休息 8 分钟」「记账本，每月预算 5000 元」「习惯打卡，记录阅读、运动和早睡」。内置旅行示例使用富士山的固定景点和原创矢量图。更自由的功能修改请切换到模型。
+GitHub Pages 的个人工作台只运行前两种方式。ChatGPT Sites 在配置有效的服务端授权并开启限时体验后，额外提供在线 Codex。本地引擎使用规则，不提供通用大模型推理。可尝试「4 月 18 日开始的富士山四日游」「专注 40 分钟，休息 8 分钟」「记账本，每月预算 5000 元」「习惯打卡，记录阅读、运动和早睡」。内置旅行示例使用富士山的固定景点和原创矢量图。更自由的功能修改请切换到模型。
 
 浏览器直连仅在页面内存保留密钥，刷新后清除。模型服务必须允许浏览器跨域访问。模型请求会把需求与当前版本的源码发送给所选服务，可能产生费用。双方案按两路计费，修复也可能增加调用。建议只用有额度上限的临时密钥，或在受控环境中自托管。请勿将密钥写入提示词或项目文件。
+
+### 在线 Codex 体验
+
+在[托管工作台](https://forma-studio-team-0o2rsu.chummy-cedar-3514.chatgpt.site/?home)查看输入框下方的当前引擎。显示 GPT-5.3-Codex 时可以免登录、免填密钥生成。可以输入“制作一个有自定义分类、计时和历史记录的阅读计时器”，操作一次，再输入“保留历史记录，增加每周统计”。点击版本历史可以切换或回到上一版。只有协作空间需要登录。
+
+在线模式由托管端通过 OpenRouter 调用 GPT-5.3-Codex。每次请求发送需求和当前网页源码，常见内嵌图片的 Base64 内容留在浏览器，返回后按占位符恢复。请勿在需求或代码里放入私密数据。服务端不提供本机 Codex CLI、命令执行、文件访问、团队调度或实时生图。生成结果经过结构和脚本语法检查后，还要在浏览器中的隔离预览内试运行。执行记录显示实际处理步骤和输出长度。
+
+- 站点所有者通过 Sites 加密变量设置 `OPENROUTER_API_KEY`，通过 `FORMA_CODEX_START` 设置一次性的试用开始时间（Unix 毫秒时间戳）。两个变量及 D1 数据库均须可用。试用持续 7 天，重新部署保留原开始时间。不要把密钥写入前端、Git、构建命令或日志。
+- 站点每天最多受理 24 次，每位访客每天最多 6 次，UTC 00:00 重置。单方案占 1 次，双方案占 2 次，已受理的失败与取消也计入。最多同时生成 2 个方案。访客按浏览器 Cookie 和可用的网络地址识别，共享网络下可能共用额度。匿名限次无法精确识别自然人。建议单独设置供应商消费上限。
+- 每次最多 4000 字符，去掉内嵌图片后的原网页最多 64 KiB，单次限制 8000 个输出 token。试用未开启或到期后，首页明确显示本地引擎。生成失败不会覆盖已有版本。
 
 ## 本地运行
 
@@ -295,6 +305,7 @@ CHROME_CHANNEL=chrome npm run test:publish
 CHROME_CHANNEL=chrome npm run test:studio
 CHROME_CHANNEL=chrome npm run test:team
 CHROME_CHANNEL=chrome npm run test:workspace
+CHROME_CHANNEL=chrome npm run test:guest
 CHROME_CHANNEL=chrome npm run test:extras
 ```
 

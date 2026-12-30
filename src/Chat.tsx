@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useSta
 import {
   ArrowDown,
   ArrowUp,
+  ArrowUpRight,
   Copy,
   House,
   Coffee,
@@ -41,6 +42,7 @@ import { TeamFaces } from './TeamFaces'
 import { TeamMenu, TeamPicker, TeamStrip, type TeamControls } from './TeamPicker'
 import { isActor, members, type Actor } from './team'
 import { Plan, shouldClarify } from './Plan'
+import type { GuestAccess } from './engine'
 import type { DesignMode, DesignTarget } from './design'
 import {
   current,
@@ -87,6 +89,11 @@ interface Props extends TeamControls {
   publish: () => void
   configure: () => void
   mode: Mode
+  guest?: GuestAccess
+  guestUnavailable?: string
+  remaining?: number
+  onlineCodex?: string
+  useLocal: () => void
   model: string
   input: string
   change: (s: string) => void
@@ -289,6 +296,11 @@ export function Chat({
   publish,
   configure,
   mode,
+  guest,
+  guestUnavailable,
+  remaining,
+  onlineCodex,
+  useLocal,
   model,
   input,
   change,
@@ -335,7 +347,9 @@ export function Chat({
       ? dual
         ? '并行两版 · 使用本机额度'
         : '使用本机额度'
-      : saved
+      : guest
+        ? '免登录 · 无需密钥'
+        : saved
   function fill(value: string) {
     clear()
     change(value)
@@ -533,6 +547,11 @@ export function Chat({
           <div className="welcome">
             <TeamFaces />
             <h1>你今天会构建什么？</h1>
+            {onlineCodex && (
+              <a className="codex-home" href={onlineCodex} target="_blank" rel="noopener noreferrer">
+                打开云端工作台，查看 Codex 体验状态 <ArrowUpRight />
+              </a>
+            )}
           </div>
         </>
       )}
@@ -668,6 +687,11 @@ export function Chat({
               <div role="alert" className="problem">
                 <CircleAlert />
                 <span>{problem}</span>
+                {guest && (
+                  <button className="try-local" onClick={useLocal}>
+                    切换到本地引擎
+                  </button>
+                )}
                 <button aria-label="关闭提示" onClick={clear}>
                   <X />
                 </button>
@@ -895,6 +919,18 @@ export function Chat({
           </>
         )}
       </div>
+      {!replaying && guest && (
+        <small className="guest-help">
+          <span>
+            需求{file && '和当前网页源码'}将发送至 {guest.provider}。请勿输入敏感信息。
+          </span>
+          <span>
+            每位访客每天最多 {guest.perVisitor} 次，UTC 00:00 刷新。{dual && <b>双方案用 2 次。</b>}
+            {remaining !== undefined && <b>剩余 {remaining} 次。</b>}
+          </span>
+        </small>
+      )}
+      {!replaying && guestUnavailable && <small className="guest-help">{guestUnavailable}</small>}
       {landing && (
         <div className="examples">
           {kinds.map((k) => (

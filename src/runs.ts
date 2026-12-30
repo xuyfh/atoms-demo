@@ -185,8 +185,15 @@ export async function readGeneration(response: Response, report: Report, draft?:
   }
 }
 
-export function newRun(variant: Variant, model: string): Run {
-  return { variant, model, started: Date.now(), status: 'running', steps: [] }
+export function newRun(variant: Variant, model: string, publicCodex = false): Run {
+  return {
+    variant,
+    model,
+    ...(publicCodex ? { publicCodex: true } : {}),
+    started: Date.now(),
+    status: 'running',
+    steps: [],
+  }
 }
 
 export function updateStep(run: Run, step: Step): Run {

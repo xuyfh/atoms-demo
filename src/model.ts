@@ -57,6 +57,7 @@ export interface Step {
 export interface Run {
   variant: Variant
   model?: string
+  publicCodex?: true
   steps: Step[]
   started: number
   ended?: number

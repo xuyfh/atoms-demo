@@ -1,4 +1,4 @@
-import { Script } from 'node:vm'
+import { parse } from 'acorn'
 
 export { MAX_HTML, PAGE_LIMIT_LABEL } from '../src/limits.mjs'
 
@@ -27,7 +27,7 @@ export function pageIssue(html) {
   let hasStorage = false
   for (const js of inlineScripts(html)) {
     try {
-      new Script(js)
+      parse(js, { ecmaVersion: 'latest', sourceType: 'script' })
     } catch {
       return '内联脚本有语法错误，请检查引号、括号和变量声明。'
     }
