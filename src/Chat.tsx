@@ -7,6 +7,7 @@ import {
   Coffee,
   Gift,
   Images,
+  Zap,
   ImageUpscale,
   GalleryHorizontal,
   PackageOpen,
@@ -35,6 +36,7 @@ import {
 } from 'lucide-react'
 import { Timeline, type Playback } from './Timeline'
 import { Menu } from './Menu'
+import { useCompletionNotice } from './CompletionNotice'
 import { TeamFaces } from './TeamFaces'
 import { TeamMenu, TeamPicker, TeamStrip, type TeamControls } from './TeamPicker'
 import { isActor, members, type Actor } from './team'
@@ -300,6 +302,7 @@ export function Chat({
   showHistory,
 }: Props) {
   const [planning, setPlanning] = useState(false)
+  const sound = useCompletionNotice(warn)
   const attachment = useRef<HTMLInputElement>(null)
   const draftRef = useRef(input)
   draftRef.current = input
@@ -363,7 +366,10 @@ export function Chat({
       clear()
       setBrief(text)
       change('')
-    } else send(text)
+    } else {
+      if (controls.team) sound.prepare()
+      send(text)
+    }
   }
   const recorded = project.versions[project.active]?.recorded
   const trackScroll = useCallback(() => {
@@ -483,6 +489,10 @@ export function Chat({
             <button onClick={teamExample}>
               <UsersRound />
               团队协作实例
+            </button>
+            <button onClick={() => gameExample('winter-fast')}>
+              <Zap />
+              极速开盒实例
             </button>
             <button onClick={() => gameExample('panorama-hd')}>
               <ImageUpscale />
@@ -609,6 +619,7 @@ export function Chat({
                   setBrief('')
                   dismissTarget()
                   change(text)
+                  if (controls.team) sound.prepare()
                   send(text, brief)
                 }}
               />
@@ -739,6 +750,7 @@ export function Chat({
                   </div>
                 ),
             )}
+            {!busy && !theme && !replaying && sound.notice}
             <div className={'input-card' + (queueing ? ' in-progress' : '')}>
               <div className="model-row">
                 <button
@@ -807,6 +819,7 @@ export function Chat({
                   />
                   <Menu label="更多输入选项" trigger={<Plus />} side="up plus" disabled={busy}>
                     <TeamMenu {...controls} />
+                    {(ready || sound.enabled) && sound.setting}
                     <button onClick={() => attachment.current?.click()}>
                       <Paperclip />
                       导入文本附件

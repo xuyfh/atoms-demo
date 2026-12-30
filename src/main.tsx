@@ -33,15 +33,17 @@ import { BuildWorkspace } from './BuildWorkspace'
 import type { Playback } from './Timeline'
 import { Workspace, type View } from './Workspace'
 import { Chat } from './Chat'
+import { notifyTeamCompletion } from './CompletionNotice'
 import { Settings, HistoryList, Projects, Dialog } from './Dialogs'
 import { teamExample } from './examples/team'
 import { gameExample, reviewExample } from './examples/game'
 import type { Actor } from './team'
 import { coffeeExample, withRecording } from './examples/coffee'
 import './style.css'
-import { PublishDialog } from './PublishDialog'
+import { PublishDialog, ShareReceiver } from './PublishDialog'
 import type { DesignTarget, DesignMode } from './design'
 import './studio.css'
+import { sceneFor, type Progress } from './scenes'
 
 const games = {
   async christmas(projects: Project[], recorded = false) {
@@ -52,7 +54,8 @@ const games = {
   layers: reviewExample,
   unbox: (projects: Project[]) => gameExample(projects, 'unbox'),
   panorama: (projects: Project[]) => gameExample(projects, 'panorama'),
-  'panorama-hd': (projects: Project[]) => gameExample(projects, 'panorama-hd'),
+  'winter-fast': (projects: Project[], progress?: Progress) => gameExample(projects, 'winter-fast', progress),
+  'panorama-hd': (projects: Project[], progress?: Progress) => gameExample(projects, 'panorama-hd', progress),
 }
 
 function findExample(key: string | null, version: string | null) {
@@ -61,6 +64,7 @@ function findExample(key: string | null, version: string | null) {
       return (projects: Project[]) => games.christmas(projects, version === '1')
     case 'unbox':
     case 'panorama':
+    case 'winter-fast':
     case 'panorama-hd':
     case 'christmas-ai':
       return games[key]
@@ -71,6 +75,11 @@ function findExample(key: string | null, version: string | null) {
     case 'codex':
       return coffeeExample
   }
+}
+
+type SceneKey = 'winter-fast' | 'panorama-hd'
+function isSceneKey(key: string | null): key is SceneKey {
+  return key === 'winter-fast' || key === 'panorama-hd'
 }
 
 type Modal = 'projects' | 'settings' | 'history' | 'export' | 'publish' | 'share' | null
@@ -111,6 +120,21 @@ function description(files: AppFile[], prev?: AppFile) {
   )
 }
 function App() {
+  const [openingScene, setOpeningScene] = useState<{ key: SceneKey; percent: number; error?: boolean }>()
+  async function loadSceneProject(key: SceneKey, items: Project[]) {
+    setOpeningScene({ key, percent: 0 })
+    try {
+      const p = await games[key](items, (fraction) => {
+        const percent = Math.min(100, Math.floor(fraction * 100))
+        setOpeningScene((s) => (s && s.percent !== percent ? { key, percent } : s))
+      })
+      setOpeningScene(undefined)
+      return p
+    } catch {
+      setOpeningScene({ key, percent: 0, error: true })
+      return null
+    }
+  }
   const [projects, setProjects] = useState<Project[]>([])
   const project = projects[0]
   const file = project && current(project)
@@ -169,14 +193,18 @@ function App() {
     window.clearTimeout(timer.current)
     timer.current = window.setTimeout(() => notify(''), 3800)
   }
+  const lastSave = useRef(0)
   function persist(p: Project) {
+    const sequence = ++lastSave.current
     status('busy')
     saveProject(p)
       .then(() => {
+        if (sequence !== lastSave.current) return
         localStorage.setItem(lastKey, p.id)
         status('yes')
       })
       .catch(() => {
+        if (sequence !== lastSave.current) return
         status('no')
         warn('本地保存失败，请检查浏览器存储权限或导出 HTML。')
       })
@@ -209,13 +237,18 @@ function App() {
         })
         all.sort((a, b) => b.updated - a.updated)
         if (useExample || startHome) {
-          history.replaceState(null, '', location.pathname)
           if (!all.length) {
             const trip = seed()
             all.push(trip)
             saveProject(trip).catch(() => warn('示例仅在当前页面可用。'))
           }
-          const p = useExample ? await useExample(all) : draftProject(all)
+          const p = isSceneKey(example)
+            ? await loadSceneProject(example, all)
+            : useExample
+              ? await useExample(all)
+              : draftProject(all)
+          if (!p) return
+          history.replaceState(null, '', location.pathname)
           setPane(example === 'christmas' && p.active === 1 ? 'work' : 'chat')
           setProjects([p, ...all.filter((item) => item.id !== p.id)])
           persist(p)
@@ -252,6 +285,53 @@ function App() {
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
   }, [])
+  if (openingScene) {
+    const { key, percent, error } = openingScene
+    const scene = sceneFor(key + '-1')!
+    return (
+      <div className="loading opening-scene">
+        <img src="./mark.svg" alt="Forma" />
+        <strong role={error ? 'alert' : 'status'}>
+          {error
+            ? '高清原图未能载入'
+            : percent === 100
+              ? '正在核对原图并恢复项目…'
+              : '正在载入高清原图 · ' + percent + '%'}
+        </strong>
+        {!error && <progress aria-label="高清原图下载" value={percent} max={100} />}
+        <span>
+          {scene.width} × {scene.height} · {(scene.bytes / 1048576).toFixed(2)} MiB PNG
+        </span>
+        <a href={'./view.html#sample=1.' + scene.key} target="_blank" rel="noopener noreferrer">
+          在新标签页先试玩 ↗
+        </a>
+        {error && (
+          <div>
+            <button
+              onClick={() => {
+                if (project) setOpeningScene(undefined)
+                else location.replace('./?home')
+              }}
+            >
+              返回首页
+            </button>
+            <button
+              className="primary"
+              onClick={() => {
+                if (!project) location.reload()
+                else
+                  void loadSceneProject(key, projects).then((p) => {
+                    if (p) open(p)
+                  })
+              }}
+            >
+              重新加载
+            </button>
+          </div>
+        )}
+      </div>
+    )
+  }
   if (!project)
     return (
       <div className="loading">
@@ -357,6 +437,7 @@ function App() {
     open({
       ...blank(),
       name: project.name + ' 副本',
+      description: project.description,
       active: 0,
       versions: [
         {
@@ -538,6 +619,7 @@ function App() {
       setView(files.length === 2 ? 'compare' : 'preview')
       if (coordinated && !fail && waiting.current.length) continuation = completed
       else {
+        if (coordinated && !fail && !files.some((f) => f.issues?.length)) notifyTeamCompletion()
         setPane('work')
         if (
           coordinated &&
@@ -769,9 +851,10 @@ function App() {
             else replaceQueue(waiting.current.filter((_, i) => index !== i))
           }}
           gameExample={(key) => {
-            void games[key](projects)
+            const loading = isSceneKey(key) ? loadSceneProject(key, projects) : games[key](projects)
+            void loading
               .then((p) => {
-                if (controller.current) return
+                if (!p || controller.current) return
                 open(p)
                 if (key !== 'christmas') setPane('chat')
               })
@@ -850,6 +933,9 @@ function App() {
                 if (design === 'theme') switchDesign(null)
                 expand(!full)
               }}
+              updateInfo={(name, description) =>
+                update({ ...project, name, description: description || undefined })
+              }
               choose={accept}
               showHistory={historyList}
               share={publish}
@@ -903,6 +989,7 @@ function App() {
           version={project.active + 1}
           dual={rev.files.length > 1}
           close={close}
+          exportPage={() => setModal('export')}
           remember={rememberPublication}
         />
       )}
@@ -929,4 +1016,6 @@ function App() {
     </main>
   )
 }
-createRoot(document.getElementById('root')!).render(<App />)
+createRoot(document.getElementById('root')!).render(
+  new URLSearchParams(location.search).get('share-receiver') === '1' ? <ShareReceiver /> : <App />,
+)

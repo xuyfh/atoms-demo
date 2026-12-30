@@ -20,6 +20,8 @@ import {
   Type,
   Palette,
   PanelBottom,
+  Pin,
+  PinOff,
   ChevronsRight,
   List,
 } from 'lucide-react'
@@ -38,6 +40,7 @@ import type { Project, AppFile, Run } from './model'
 import type { PanelView } from './Panels'
 import type { DesignMode, DesignTarget } from './design'
 import { showPreview } from './publish'
+import './tool-pins.css'
 
 const Panels = lazy(() => import('./Panels').then((m) => ({ default: m.Panels })))
 export type View = 'preview' | 'compare' | PanelView | RunView
@@ -58,6 +61,7 @@ type Props = {
   select: (t: DesignTarget) => void
   edit: (html: string, summary: string) => void
   temp: string | null
+  updateInfo: (name: string, description: string) => void
   showHistory: () => void
   share: () => void
 }
@@ -68,6 +72,19 @@ const tabs = [
   ['assets', '素材', FolderOpen],
   ['compare', '对比', Columns2],
 ] as const
+const extraTabs = [...runViews, ['logs', '执行记录', List], ['notes', '笔记本', NotebookPen]] as const
+type ExtraTab = (typeof extraTabs)[number][0]
+const pinKey = 'forma:tool-pins'
+
+function readPins(): ExtraTab[] {
+  try {
+    const saved = JSON.parse(localStorage.getItem(pinKey) ?? '[]')
+    return extraTabs.map(([id]) => id).filter((id) => Array.isArray(saved) && saved.includes(id))
+  } catch {
+    return []
+  }
+}
+
 const tools = [
   ['select', '选择元素', MousePointerSquareDashed],
   ['text', '修改文本', Type],
@@ -130,6 +147,7 @@ export function Workspace({
   edit,
   temp,
   showHistory,
+  updateInfo,
   share,
   collapsed,
   restore,
@@ -145,8 +163,20 @@ export function Workspace({
   const comparing = view === 'compare' && rev.files.length > 1
   const viewport = view === 'preview'
   const phone = mobile ? '桌面预览' : '手机预览'
-  const more =
-    view === 'logs' ? '执行记录' : view === 'notes' ? '笔记本' : runViews.find(([id]) => id === view)?.[1]
+  const [pins, setPins] = useState(readPins)
+  const available = extraTabs.filter(
+    ([id]) => id === view || id === 'logs' || id === 'notes' || hasRunView(run, id),
+  )
+  const visibleTabs = [...tabs, ...available.filter(([id]) => id === view || pins.includes(id))]
+  function togglePin(id: ExtraTab) {
+    const next = pins.includes(id) ? pins.filter((pin) => pin !== id) : [...pins, id]
+    setPins(next)
+    try {
+      localStorage.setItem(pinKey, JSON.stringify(next))
+    } catch {
+      warn('无法保存工具栏偏好，固定设置仅在当前页面生效。')
+    }
+  }
   function refresh() {
     load((n) => n + 1)
     navigate(undefined)
@@ -176,7 +206,10 @@ export function Workspace({
     if (view === 'terminal') return <Terminal run={run} />
     const content = (
       <Suspense fallback={<div className="opening">正在打开…</div>}>
-        <Panels {...{ view, project, file, showHistory, share, edit, warn, busy }} />
+        <Panels
+          attachAsset={select}
+          {...{ view, project, file, showHistory, share, edit, warn, busy, updateInfo }}
+        />
       </Suspense>
     )
     const text = view === 'code' ? designText(run) : undefined
@@ -190,17 +223,18 @@ export function Workspace({
   }
   return (
     <section className={'workspace ' + (fullscreen ? 'fullscreen' : '')}>
-      <div className="toolbar">
+      <div className="toolbar workspace-tools">
         {collapsed && (
           <button className="icon restore-chat" aria-label="展开对话" title="展开对话" onClick={restore}>
             <ChevronsRight />
           </button>
         )}
         <div className="tabs">
-          {tabs.map(([tab, label, Icon]) =>
+          {visibleTabs.map(([tab, label, Icon]) =>
             tab === 'compare' && rev.files.length < 2 ? null : (
               <button
                 key={tab}
+                className={available.some(([id]) => id === tab) ? 'extra-tab' : undefined}
                 aria-label={label}
                 title={label}
                 aria-pressed={view === tab}
@@ -211,34 +245,32 @@ export function Workspace({
               </button>
             ),
           )}
-          <Menu
-            label="更多工具"
-            side={more ? 'chosen' : ''}
-            trigger={
-              <>
-                <Ellipsis />
-                {more && <span>{more}</span>}
-              </>
-            }
-          >
-            {runViews.map(
-              ([id, label, Icon]) =>
-                hasRunView(run, id) && (
-                  <button key={id} onClick={() => setView(id)}>
+          <Menu label="更多工具" side="tool-menu" trigger={<Ellipsis />}>
+            {available.map(([id, label, Icon]) => {
+              const pinned = pins.includes(id)
+              const action = (pinned ? '取消固定' : '固定') + label
+              return (
+                <div className="tool-row" key={id}>
+                  <button onClick={() => setView(id)}>
                     <Icon />
                     {label}
                     {view === id && <Check />}
                   </button>
-                ),
-            )}
-            <button onClick={() => setView('logs')}>
-              <List />
-              执行记录
-            </button>
-            <button onClick={() => setView('notes')}>
-              <NotebookPen />
-              笔记本
-            </button>
+                  <button
+                    className="pin-tool"
+                    aria-label={action}
+                    title={action}
+                    aria-pressed={pinned}
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      togglePin(id)
+                    }}
+                  >
+                    {pinned ? <PinOff /> : <Pin />}
+                  </button>
+                </div>
+              )
+            })}
             {viewport && (
               <button
                 onClick={() => {

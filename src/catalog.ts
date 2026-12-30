@@ -32,15 +32,6 @@ export async function presetFor(html: string) {
     if (html === panoramaPage) return 'panorama-1'
   }
   if (imageCount === 3) {
-    if (html.includes('data:image/png;base64,')) {
-      // Check the small template before loading the full-resolution PNG.
-      const { default: template } = await import('./examples/panorama-hd-page.html?raw')
-      const pieces = template.split(/\{\{image-\d+\}\}/)
-      if (html.startsWith(pieces[0]) && html.endsWith(pieces[pieces.length - 1])) {
-        const { panoramaHdPage } = await import('./examples/panorama-hd-page')
-        if (html === panoramaHdPage) return 'panorama-hd-1'
-      }
-    }
     const { layeredPage, reviewedPage } = await import('./examples/layered-page')
     if (html === layeredPage) return 'layers-1'
     if (html === reviewedPage) return 'layers-2'
@@ -56,7 +47,6 @@ export async function presetFor(html: string) {
 }
 
 export async function presetPage(key: string) {
-  if (key === 'panorama-hd-1') return (await import('./examples/panorama-hd-page')).panoramaHdPage
   if (key === 'panorama-1') return (await import('./examples/panorama-page')).panoramaPage
   if (key === 'unbox-1') return (await import('./examples/unbox-page')).unboxPage
   if (key === 'layers-1') return (await import('./examples/layered-page')).layeredPage

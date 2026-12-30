@@ -1,0 +1,49 @@
+.overview-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.overview-name h2 {
+  min-width: 0;
+}
+.overview-name .icon {
+  color: #666;
+  flex-shrink: 0;
+}
+.overview-name svg {
+  width: 16px;
+  height: 16px;
+}
+.overview-project .app-info {
+  text-align: left;
+}
+.app-info form,
+.app-info label {
+  display: grid;
+  gap: 8px;
+  font-size: 14px;
+  min-width: 0;
+}
+.app-info form {
+  gap: 16px;
+}
+.app-info input,
+.app-info textarea {
+  font: inherit;
+  line-height: 1.5;
+  border: 1px solid #ddd;
+  border-radius: 10px;
+  padding: 10px 12px;
+  width: 100%;
+  resize: vertical;
+  min-width: 0;
+}
+.app-info form div {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.app-info form p {
+  font-size: 13px;
+  margin: 0;
+}

@@ -5,6 +5,7 @@ import { type AppFile, uid } from './model'
 import { Dialog } from './Dialogs'
 import { editableText, isDesignTarget, type DesignMode, type DesignTarget, type TextEdit } from './design'
 import { isolated, permissions } from './sandbox'
+import { originalScene, type PreviewUpgrade } from './original'
 import './design.css'
 
 export function Preview({
@@ -16,6 +17,7 @@ export function Preview({
   onEdit,
   onSections,
   jump,
+  upgrade,
 }: {
   file: Pick<AppFile, 'id' | 'html'> & { opts?: AppFile['opts'] }
   warn: (message: string) => void
@@ -25,9 +27,11 @@ export function Preview({
   onEdit?: (html: string, summary: string) => void
   onSections?: (sections: string[]) => void
   jump?: { index: number }
+  upgrade?: PreviewUpgrade
 }) {
   const ref = useRef<HTMLIFrameElement>(null)
   const [error, setError] = useState('')
+  const [retry, setRetry] = useState<() => void>()
   const [edit, setEdit] = useState<TextEdit>()
   const editable = Boolean(file.opts && (onEdit || onSelect))
   const actions = useRef({ warn, design, onSelect, onEdit, onSections })
@@ -43,10 +47,33 @@ export function Preview({
     const channel = uid()
     frame.current = editable ? channel : ''
     const node = ref.current!
+    const lifetime = new AbortController()
+    let state: 'idle' | 'loading' | 'sent' | 'retry' = 'idle'
+    async function loadScene() {
+      if (!upgrade || lifetime.signal.aborted || state === 'loading' || state === 'sent') return
+      state = 'loading'
+      setRetry(undefined)
+      try {
+        const signal = AbortSignal.any([lifetime.signal, AbortSignal.timeout(60000)])
+        const bytes = await originalScene(upgrade, signal)
+        signal.throwIfAborted()
+        const { src, width, height } = upgrade
+        node.contentWindow?.postMessage({ channel, type: 'scene', src, width, height, bytes }, '*', [bytes])
+        state = 'sent'
+      } catch {
+        state = 'retry'
+        if (!lifetime.signal.aborted) setRetry(() => loadScene)
+      }
+    }
     function receive(event: MessageEvent) {
       if (event.source !== node.contentWindow || event.origin !== 'null' || event.data?.channel !== channel)
         return
       const { type, data } = event.data
+      if (upgrade && type === 'scene-ready' && state === 'idle') void loadScene()
+      if (upgrade && type === 'scene-failed' && state === 'sent') {
+        state = 'retry'
+        setRetry(() => loadScene)
+      }
       const { warn, design, onSelect, onEdit } = actions.current
       if (
         editable &&
@@ -87,14 +114,26 @@ export function Preview({
         })
     window.addEventListener('message', receive)
     setError('')
+    setRetry(undefined)
     setEdit(undefined)
-    node.srcdoc = isolated(file.html, file.id, channel, editable)
+    node.srcdoc = isolated(file.html, file.id, channel, editable, !!upgrade)
     return () => {
+      lifetime.abort()
       pending.current++
       stopWatching?.()
       window.removeEventListener('message', receive)
     }
-  }, [file.html, file.id, editable, transient])
+  }, [
+    file.html,
+    file.id,
+    editable,
+    transient,
+    upgrade?.src,
+    upgrade?.url,
+    upgrade?.sha256,
+    upgrade?.width,
+    upgrade?.height,
+  ])
 
   useLayoutEffect(() => {
     pending.current++
@@ -121,6 +160,11 @@ export function Preview({
       />
       {edit && design === 'text' && onEdit && (
         <TextEditor edit={edit} onEdit={onEdit} close={() => setEdit(undefined)} />
+      )}
+      {retry && !error && (
+        <div className="runtime" role="status">
+          高清背景加载失败，仍可继续体验。 <button onClick={retry}>重新加载高清图</button>
+        </div>
       )}
       {error && (
         <div className="runtime" role="alert">

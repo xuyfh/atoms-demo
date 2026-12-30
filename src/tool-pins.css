@@ -1,0 +1,69 @@
+.workspace-tools {
+  container: workspace-tools / inline-size;
+}
+/* Pinning moves the ellipsis. Keep the open menu under the pointer. */
+.workspace-tools .tabs {
+  position: relative;
+}
+.workspace-tools .tabs .tool-menu {
+  position: static;
+}
+.app .workspace-tools .tabs .tool-menu .menu-list {
+  width: 190px;
+  left: clamp(0px, 100cqw - 190px, 150px);
+  right: auto;
+}
+.tool-menu .tool-row {
+  display: flex;
+  align-items: center;
+}
+.tool-menu .tool-row:last-of-type {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 4px;
+  margin-bottom: 4px;
+}
+.tool-menu .menu-list .tool-row button {
+  min-width: 0;
+}
+.tool-menu .tool-row .pin-tool {
+  width: 32px;
+  min-height: 32px;
+  padding: 0;
+  justify-content: center;
+  flex: none;
+  color: #7e7e85;
+}
+.tool-menu .tool-row .pin-tool[aria-pressed='true'] {
+  color: var(--violet);
+  background: var(--soft);
+}
+.tool-menu .tool-row .pin-tool:hover {
+  color: var(--violet);
+  background: #e2e7ff;
+}
+@container workspace-tools (max-width: 690px) {
+  .app .workspace-tools .tabs:has(.extra-tab) > button,
+  .app .workspace-tools .tabs:has(.extra-tab) > .menu > button {
+    min-width: 28px;
+    padding: 0 6px;
+  }
+  .app .workspace-tools .tabs:has(.extra-tab) + .tools .sections > button {
+    width: 84px;
+  }
+}
+@container workspace-tools (max-width: 580px) {
+  .app .workspace-tools .tabs:has(.extra-tab) > button span {
+    display: none;
+  }
+}
+/* Leave the current tool accessible even when shortcuts fold back into More. */
+@container workspace-tools (max-width: 550px) {
+  .app .workspace-tools .tabs > .extra-tab:nth-child(n + 8)[aria-pressed='false'] {
+    display: none;
+  }
+}
+@container workspace-tools (max-width: 355px) {
+  .app .workspace-tools .tabs > .extra-tab[aria-pressed='false'] {
+    display: none;
+  }
+}

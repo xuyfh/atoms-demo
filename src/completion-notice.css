@@ -1,0 +1,39 @@
+.completion-notice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 10px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: white;
+  box-shadow: 0 2px 6px #22243305;
+}
+.completion-notice > div {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.completion-notice svg {
+  color: var(--violet);
+  width: 21px;
+  height: 21px;
+}
+.completion-notice > div:last-child {
+  margin-left: auto;
+}
+.completion-notice button {
+  border-radius: 9px;
+  padding: 5px 10px;
+}
+.completion-notice button:hover {
+  background: var(--sheet);
+}
+.completion-notice button:last-child {
+  background: var(--violet);
+  color: white;
+}
+.completion-notice button:last-child:hover {
+  filter: brightness(0.93);
+}

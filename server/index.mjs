@@ -2,6 +2,7 @@ import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { resolve, extname, sep } from 'node:path'
+import { handleShare } from './share-storage.mjs'
 import { handleApi } from './api.mjs'
 
 const root = fileURLToPath(new URL('../dist/', import.meta.url))
@@ -10,6 +11,8 @@ const types = {
   '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
   '.avif': 'image/avif',
 }
 let cli
@@ -30,6 +33,7 @@ createServer(async (req, res) => {
       res.setHeader('Cross-Origin-Resource-Policy', 'same-origin')
       if (req.headers.host !== '127.0.0.1:' + port) return res.writeHead(403).end()
     }
+    if (cli && (await handleShare(req, res))) return
     if (await handleApi(req, res, cli, teamAvailable)) return
     if (!['GET', 'HEAD'].includes(req.method)) return res.writeHead(405).end()
     const pathname = new URL(req.url, 'http://localhost').pathname

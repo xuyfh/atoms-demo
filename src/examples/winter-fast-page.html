@@ -1,0 +1,91 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>圣诞奇遇夜 · 幸运礼盒</title><style>
+*{box-sizing:border-box}body{margin:0;background:#112649;font:16px system-ui;color:#fff5d6}main,.scene{position:absolute;inset:0;width:100%;height:100%}main{overflow:clip;text-align:center;--s:min(28vw,30dvh,245px)}.scene{object-fit:cover;object-position:50% 50%}header{position:absolute;top:4%;width:100%;text-shadow:0 2px 6px #132245,0 0 18px #19294b}small{font:bold clamp(9px,1.65dvh,16px) Georgia;letter-spacing:.28em;color:#ffe2a0}h1{margin:.06em 0 .22em;font:bold min(11vw,8dvh,84px) serif;letter-spacing:.07em;color:#fff3c8;text-shadow:0 2px #915522,0 4px 12px #162944}#tip{display:inline-block;background:#102649cb;border:1px solid #ffe1a055;border-radius:40px;padding:.36em 1.2em;font-size:clamp(13px,2dvh,19px);letter-spacing:.08em}
+button{cursor:pointer;color:inherit;font:inherit;border:none;background:none;touch-action:manipulation}button:focus-visible{outline:3px solid orange;outline-offset:2px}#history{position:absolute;right:3%;top:3%;background:#142748cd;border:1px solid #ffedbc70;padding:9px 14px;border-radius:30px;font-size:14px}#history:hover{background:#334a6a}
+section{position:absolute;bottom:6%;left:50%;transform:translateX(-50%);display:flex;gap:min(3vw,6dvh)}.gift{position:relative;overflow:visible;padding:0;width:var(--s);height:var(--s);flex:none;transition:opacity .24s;border-radius:20%}.gift:before{content:"";position:absolute;inset:83% 2% 0;background:radial-gradient(ellipse,#16244ab0,transparent 70%)}.sprite{display:block;aspect-ratio:1;background-repeat:no-repeat}.gift>*{position:absolute;transition:scale .16s;transform-origin:50% 95%}
+@media(hover:hover){.gift:not(:disabled):hover>*{scale:1.05}}.gift:not(:disabled):active>*{scale:.95}.quiet{opacity:.16}.chosen{z-index:3}.light{inset:-20% -15% 14%;background:radial-gradient(ellipse,#fffde8 4%,#ffd25aa8 36%,transparent 70%)}.star{width:5%;aspect-ratio:1;background:#fff8ba;clip-path:polygon(50% 0,63% 37%,100% 50%,63% 62%,50% 100%,37% 62%,0 50%,37% 37%);left:48%}
+dialog{padding:24px 28px;border:2px solid #ffdf9c;background:#fff9ec;color:#532e24;border-radius:26px;width:min(88vw,360px);text-align:center;max-height:94dvh;box-shadow:0 16px 80px #10142e66}dialog::backdrop{background:#09173199}h2{margin:6px 0 12px;font-size:21px}#close{position:absolute;right:6px;top:4px;font-size:25px;width:42px;height:42px}#again{background:#ad2631;color:white;font-weight:bold;padding:12px;width:100%;border-radius:25px;margin-top:14px}#content>.sprite{width:min(43vw,26dvh);margin:auto;filter:drop-shadow(0 6px 7px #88560c33)}strong{display:block;font-size:22px;color:#aa252c}article{display:flex;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid #ecdcc6;font-size:14px}article span{width:44px}time{margin-left:auto;font-size:12px}#note{font-size:13px;color:#91543b}#content{max-height:55dvh;overflow:auto}
+@media(max-width:630px){#history{top:auto;bottom:1%;right:50%;transform:translateX(50%);font-size:12px;padding:6px 14px}section{bottom:10%}header{top:6%}}
+@media(max-height:450px){header{top:1%}small{display:none}#history{top:2%;bottom:auto;right:1%;transform:none;font-size:12px;padding:6px}section{bottom:4%}dialog{padding:10px 22px}h2{font-size:17px;margin:4px}#again{padding:8px;margin-top:6px}h1{font-size:min(7vw,8dvh)}}
+</style></head><body><main><img class="scene" src="{{image-1}}" alt="雪夜小镇与灯火闪烁的圣诞树"><img hidden id="boxes" src="{{image-2}}" alt="礼盒盒身"><img hidden id="lids" src="{{image-3}}" alt="独立盒盖"><img hidden id="items" src="{{image-4}}" alt="奖品图集"><header><small>✦ MERRY CHRISTMAS ✦</small><h1>圣诞奇遇夜</h1><div id="tip" aria-live="polite">选一个礼盒，拆开圣诞惊喜</div></header><button id="history">↺ 抽奖记录</button><section aria-label="选择礼盒"></section><dialog aria-labelledby="title"><button id="close" aria-label="关闭">×</button><h2 id="title"></h2><div id="content"></div><div id="note"></div><button id="again">再抽一次</button></dialog></main><script>
+const $=s=>document.querySelector(s),row=$('section'),modal=$('dialog'),historyBtn=$('#history'),tip=$('#tip'),promptText=tip.textContent,content=$('#content'),again=$('#again'),note=$('#note'),names=['围巾小熊','雪屋水晶球','糖霜姜饼人','红鼻小鹿','薄荷小火车','圣诞糖果袜'],key='xmas.gift.v1.',memory=new Map()
+let px=-100,py=-100,busy=false,origin,last=-1000,blocked=false
+function guard(e){
+ if(e.type==='keydown'&&!['Enter',' ','Escape'].includes(e.key))return
+ const now=performance.now()
+ blocked=!!e.repeat||(e.type==='pointerdown'&&now-last<480&&Math.hypot(px-e.clientX,py-e.clientY)<36)
+ if(e.type==='pointerdown'){px=e.clientX;py=e.clientY}
+ last=now
+ if(blocked)e.preventDefault()
+}
+document.addEventListener('pointerdown',guard,true)
+document.addEventListener('keydown',guard,true)
+document.addEventListener('click',e=>{if(blocked&&e.detail){e.preventDefault();e.stopImmediatePropagation()}},true)
+function sprite(parent,id,i,pos){
+ let el=document.createElement('span'),s=el.style
+ el.className='sprite'
+ s.backgroundImage='url("'+$(id).src+'")'
+ s.backgroundSize=id==='#items'?'300% 200%':'300% 100%'
+ s.backgroundPosition=i%3*50+'% '+(i>=3?100:0)+'%'
+ if(pos){s.left=pos[0]+'%';s.top=pos[1]+'%';s.width=pos[2]+'%'}
+ parent.append(el);return el
+}
+const gifts=[[26.37,-10.28,46.97],[26.19,-11,46.44],[26.19,-10.63,46.62]].map(([y,l,r],i)=>{
+ let b=document.createElement('button');b.className='gift';b.setAttribute('aria-label','打开'+['红金','冰蓝','松绿'][i]+'礼盒')
+ sprite(b,'#boxes',i,[5.38,y,89.24]);let lid=sprite(b,'#lids',i,[1.67,l,96.67])
+ row.append(b);b.onclick=()=>draw(b,lid,r,i);return b
+})
+function show(title,button){
+ $('#title').textContent=title;again.textContent=button;modal.showModal();modal.scrollTop=content.scrollTop=0;again.focus();last=performance.now()
+}
+function draw(b,lid,r,i){
+ if(busy)return
+ busy=true;origin=b;historyBtn.disabled=true
+ gifts.forEach(g=>{g.disabled=true;g.className=g===b?'gift chosen':'gift quiet'})
+ tip.textContent='正在拆开礼盒…'
+ const n=Math.floor(Math.random()*6),reduce=matchMedia('(prefers-reduced-motion: reduce)').matches
+ let glow=document.createElement('i');glow.className='light';b.append(glow)
+ const award=sprite(b,'#items',n,[8,r-42,84])
+ if(!reduce){
+ const motion=(e,k,d,t=0)=>e.animate(k,{duration:d,delay:t,fill:'both'})
+ motion(lid,[{transform:'none'},{transform:'translateY(5%) scaleY(.94)',offset:.23},{transform:'translate(14%,-58%) rotate(15deg)',offset:.42},{transform:'translate(36%,-92%) rotate(40deg)',offset:.62,opacity:1},{transform:'translate(57%,-97%) rotate(67deg)',offset:.78},{transform:'translate(80%,-74%) rotate(99deg)',opacity:0}].map(k=>({...k,transform:i===2?k.transform.replace('translate(','translate(-').replace('rotate(','rotate(-'):k.transform})),790)
+ motion(glow,[{opacity:0},{opacity:1},{opacity:.78}],480,210)
+ award.style.transformOrigin='center'
+ motion(award,[{opacity:0,transform:'scale(.08)'},{opacity:1,transform:'translateY(-108%) scale(1.07)',offset:.68},{transform:'translateY(-94%)'}],590,310)
+ for(let j=0;j<18;j++){
+ let p=document.createElement('i');p.className='star';p.style.top=r+'%';b.append(p)
+ let x=Math.cos(j*2.4)*1600,y=-600-j%6*300
+ motion(p,[{transform:'scale(0)'},{transform:'translate('+x/2+'%,'+y+'%)',opacity:1},{transform:'translate('+x+'%,'+(y+420)+'%) scale(.4)',opacity:0}],650,260+j*7)
+ }
+ }else{lid.style.opacity=0;award.style.transform='translateY(-94%)'}
+ setTimeout(()=>{
+ let entry={n,t:Date.now()},id=key+entry.t+'.'+Math.random()
+ note.textContent='虚拟奖品'
+ try{localStorage.setItem(id,JSON.stringify(entry))}catch{memory.set(id,entry);note.textContent='虚拟奖品 · 本次记录仅在当前页面保留'}
+ content.replaceChildren();sprite(content,'#items',n)
+ let label=document.createElement('strong');label.textContent=names[n];content.append(label)
+ tip.textContent='你抽到了'+names[n];show('圣诞快乐！','再抽一次')
+ },reduce?700:1340)
+}
+historyBtn.onclick=()=>{
+ if(busy)return
+ busy=true;origin=historyBtn;content.replaceChildren();note.textContent=memory.size?'部分记录仅在当前页面保留':''
+ const all=new Map(memory)
+ try{for(let i=0;i<localStorage.length;i++){
+ let id=localStorage.key(i);if(!id?.startsWith(key))continue
+ try{let v=JSON.parse(localStorage.getItem(id));if(!Number.isInteger(v.n)||!names[v.n]||!Number.isSafeInteger(v.t)||isNaN(new Date(v.t)))throw Error();all.set(id,v)}catch{note.textContent='部分记录无法读取'}
+ }}catch{note.textContent='无法读取本地记录'}
+ for(let {n,t} of [...all.values()].sort((a,b)=>b.t-a.t)){
+ let a=document.createElement('article'),date=document.createElement('time')
+ sprite(a,'#items',n);date.textContent=new Date(t).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})
+ a.append(names[n],date);content.append(a)
+ }
+ if(!all.size)content.textContent='还没有记录，快去拆礼盒吧！'
+ show('抽奖记录','返回')
+}
+again.onclick=$('#close').onclick=()=>modal.close()
+modal.onclose=()=>{
+ last=performance.now()
+ gifts.forEach(g=>{g.disabled=false;g.className='gift';while(g.children.length>2)g.lastChild.remove();let l=g.children[1];l.getAnimations().forEach(a=>a.cancel());l.style.opacity=''})
+ historyBtn.disabled=busy=false;tip.textContent=promptText;origin.focus()
+}
+</script></body></html>

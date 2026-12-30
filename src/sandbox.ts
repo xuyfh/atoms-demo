@@ -6,7 +6,42 @@ import { designBridge } from './design'
 export const permissions = 'allow-scripts allow-forms'
 const policy =
   "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; connect-src 'none'"
-export function isolated(html: string, id: string | undefined, channel: string, editable = false) {
+// Only included for a progressively loaded scene. Decode offscreen, then
+// change the matching image in place without replacing the interactive frame.
+const sceneBridge = `
+  window.addEventListener('load',()=>send('scene-ready'),{once:true});
+  async function upgradeScene(e){
+    if(e.source!==parent||e.data?.channel!==channel||e.data?.type!=='scene')return;
+    window.removeEventListener('message',upgradeScene);
+    const {src,width,height,bytes}=e.data;
+    const target=Array.from(document.images).find(img=>img.getAttribute('src')===src);
+    if(!target)return;
+    let url;
+    try{
+      url=URL.createObjectURL(new Blob([bytes],{type:'image/png'}));
+      const hd=new Image();
+      hd.src=url;
+      await hd.decode();
+      if(hd.naturalWidth!==width||hd.naturalHeight!==height)throw Error();
+      if(!target.isConnected||target.getAttribute('src')!==src){URL.revokeObjectURL(url);return}
+      target.src=url;
+      window.addEventListener('pagehide',event=>{if(!event.persisted)URL.revokeObjectURL(url)});
+    }catch{
+      if(url)URL.revokeObjectURL(url);
+      window.addEventListener('message',upgradeScene);
+      send('scene-failed')
+    }
+  }
+  window.addEventListener('message',upgradeScene);
+`
+
+export function isolated(
+  html: string,
+  id: string | undefined,
+  channel: string,
+  editable = false,
+  upgrade = false,
+) {
   let initial = '{}'
   try {
     if (id) initial = JSON.stringify(appState(id)).replaceAll('<', '\\u003c')
@@ -17,6 +52,7 @@ export function isolated(html: string, id: string | undefined, channel: string, 
 <script>(() => {
   const channel=${JSON.stringify(channel)};
   const send=(type,data)=>parent.postMessage({channel,type,data},'*');
+  ${upgrade ? sceneBridge : ''}
   ${editable && id !== undefined ? designBridge : ''}
   if(${id === undefined}){
     const report=()=>{

@@ -2,9 +2,11 @@ import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Preview } from './Preview'
 import { viewerContent } from './publish'
+import { digest, quickPage, sceneFor } from './scenes'
+import type { PreviewUpgrade } from './original'
 import './view.css'
 
-type Page = { html: string; id: string; local: boolean }
+type Page = { html: string; id: string; local: boolean; upgrade?: PreviewUpgrade }
 
 function Viewer() {
   const [page, setPage] = useState<Page>()
@@ -13,12 +15,11 @@ function Viewer() {
   useEffect(() => {
     const fragment = location.hash.slice(1)
     async function load() {
+      const scene = fragment.startsWith('sample=1.') && sceneFor(fragment.slice('sample=1.'.length))
+      if (scene) return setPage(await quickPage(scene))
       const { html, local } = await viewerContent(fragment)
       // Derive the visitor's storage namespace from the content, never a supplied file ID.
-      const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(html))
-      const id =
-        (local ? 'preview:' : 'shared:') +
-        Array.from(new Uint8Array(digest), (n) => n.toString(16).padStart(2, '0')).join('')
+      const id = (local ? 'preview:' : 'shared:') + (await digest(html))
       setPage({ html, id, local })
     }
     load().catch((err) => fail(err instanceof Error ? err.message : '无法打开作品，请重新获取链接。'))
@@ -38,7 +39,7 @@ function Viewer() {
       </nav>
       {warning && <aside role="alert">{warning}</aside>}
       {page ? (
-        <Preview file={page} warn={warn} />
+        <Preview file={page} warn={warn} upgrade={page.upgrade} />
       ) : (
         <section role={failure ? 'alert' : 'status'}>
           <img src="./mark.svg" alt="" />

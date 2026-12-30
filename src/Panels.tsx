@@ -1,9 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   AppWindow,
+  ArrowLeft,
   ArrowUpRight,
   Bot,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Copy,
   Download,
   FileCode2,
@@ -13,24 +16,29 @@ import {
   LayoutGrid,
   Link2,
   List,
+  Minus,
   NotebookPen,
   Pencil,
+  Plus,
   Search,
   Send,
   SquareTerminal,
 } from 'lucide-react'
 import { ArtworkDialog, Dialog } from './Dialogs'
 import { hasBoxPair, layerIndex } from './layers'
-import { imageFormat } from './inline-image.mjs'
 import { current as currentFile, type AppFile, type GeneratedImage, type Project } from './model'
 import { Timeline } from './Timeline'
+import type { DesignTarget } from './design'
 import './panels.css'
+import './app-info.css'
 
 export type PanelView = 'overview' | 'assets' | 'code' | 'logs' | 'notes'
 type Props = {
   view: PanelView
   project: Project
   file: AppFile
+  attachAsset: (target: DesignTarget) => void
+  updateInfo: (name: string, description: string) => void
   showHistory: () => void
   share: () => void
   edit: (html: string, summary: string) => void
@@ -39,21 +47,87 @@ type Props = {
 }
 const time = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' })
 function size(html: string) {
-  const bytes = new Blob([html]).size
+  return byteSize(new Blob([html]).size)
+}
+function byteSize(bytes: number) {
   return bytes >= 1024 * 1024
     ? (bytes / (1024 * 1024)).toFixed(2) + ' MiB'
     : (bytes / 1024).toFixed(1) + ' KiB'
 }
 
-function Overview({ project, file, share, showHistory, busy }: Props) {
+function ApplicationInfo({
+  project,
+  close,
+  updateInfo,
+}: Pick<Props, 'project' | 'updateInfo'> & { close: () => void }) {
+  const [name, setName] = useState(project.name)
+  const [description, setDescription] = useState(project.description ?? '')
+  return (
+    <Dialog title="编辑应用信息" className="app-info" onClose={close}>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault()
+          if (!name.trim()) return
+          updateInfo(name.trim(), description.trim())
+          close()
+        }}
+      >
+        <label>
+          应用名称
+          <input
+            required
+            maxLength={48}
+            autoFocus
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+          />
+        </label>
+        <label>
+          应用简介
+          <textarea
+            rows={4}
+            value={description}
+            placeholder="留空时显示当前版本的说明"
+            onChange={(event) => setDescription(event.target.value)}
+          />
+        </label>
+        <p className="muted">仅更新本机项目资料。作品内容和已发布的链接保持不变。</p>
+        <div>
+          <button type="button" className="panel-action" onClick={close}>
+            取消
+          </button>
+          <button type="submit" className="panel-action blue" disabled={!name.trim()}>
+            保存信息
+          </button>
+        </div>
+      </form>
+    </Dialog>
+  )
+}
+function Overview({ project, file, share, showHistory, busy, updateInfo }: Props) {
+  const [editing, setEditing] = useState(false)
   const revision = project.versions[project.active]
   return (
     <>
       <div className="overview-project">
         <AppWindow />
         <div>
-          <h2>{project.name}</h2>
-          <p>{revision.summary}</p>
+          <div className="overview-name">
+            <h2>{project.name}</h2>
+            <button
+              className="icon"
+              title="编辑应用信息"
+              aria-label="编辑应用信息"
+              disabled={busy}
+              onClick={() => setEditing(true)}
+            >
+              <Pencil />
+            </button>
+          </div>
+          <p>{project.description || revision.summary}</p>
+          {editing && (
+            <ApplicationInfo project={project} close={() => setEditing(false)} updateInfo={updateInfo} />
+          )}
         </div>
       </div>
       <section className="overview-launch" aria-label="项目概览">
@@ -182,17 +256,29 @@ function Code({ file, edit, warn, busy }: Props) {
   )
 }
 
-type Asset = { name: string; format: string; src: string }
+type Asset = { name: string; format: string; src: string; selector: string }
 
 // Parse source without a browsing context. Never mount project markup in the studio DOM.
 async function readAssets(html: string) {
   const { parse, serializeOuter } = await import('parse5')
   const assets = new Map<string, Asset>()
-  const nodes = parse(html).childNodes.slice().reverse()
+  const ids = new Set<string>()
+  const nodes = parse(html)
+    .childNodes.map((node) => ({ node, parentPath: '', index: 1 }))
+    .reverse()
   while (nodes.length) {
-    const node = nodes.pop()!
+    const { node, parentPath, index } = nodes.pop()!
     if (!('tagName' in node)) continue
     const attr = (name: string) => node.attrs.find((a) => a.name === name)?.value
+    // Refer to a source element in chat, never to the inline image payload.
+    const id = attr('id')
+    const selector =
+      id && id.length <= 80 && !ids.has(id) && !/^data:/i.test(id)
+        ? '#' + CSS.escape(id)
+        : node.tagName === 'body' || !parentPath
+          ? node.tagName
+          : parentPath + ' > ' + CSS.escape(node.tagName) + ':nth-child(' + index + ')'
+    if (id) ids.add(id)
     let src: string
     if (node.tagName === 'svg') {
       if (!attr('xmlns')) node.attrs.push({ name: 'xmlns', value: 'http://www.w3.org/2000/svg' })
@@ -201,7 +287,10 @@ async function readAssets(html: string) {
     } else if (node.tagName === 'img') {
       src = attr('src')?.trim() || ''
     } else {
-      for (let i = node.childNodes.length - 1; i >= 0; i--) nodes.push(node.childNodes[i])
+      const children = node.childNodes.filter((child) => 'tagName' in child)
+      for (let i = children.length - 1; i >= 0; i--) {
+        nodes.push({ node: children[i], parentPath: selector, index: i + 1 })
+      }
       continue
     }
     const match = /^data:image\/(png|jpe?g|webp|gif|avif|svg\+xml)[;,]/i.exec(src)
@@ -219,22 +308,35 @@ async function readAssets(html: string) {
       caption ||
       attr('id') ||
       '图片 ' + (assets.size + 1)
-    assets.set(src, { src, name, format })
+    assets.set(src, { src, name, format, selector })
   }
   return [...assets.values()]
 }
 
-// SVG is displayed only in image mode. Export pixels so downloaded files cannot run scripts.
-async function downloadImage({ src, name }: Asset, generated?: GeneratedImage) {
+function filename(asset: Asset, generated?: GeneratedImage, format = asset.format) {
+  const stem = (generated?.name ?? asset.name)
+    .replace(/[\\/:*?"<>|\x00-\x1f\u202a-\u202e\u2066-\u2069]/g, '-')
+    .replace(/\.(png|jpe?g|webp|gif|avif|svg)$/i, '')
+    .trim()
+    .slice(0, 80)
+  return (stem || '图片') + '.' + format.toLowerCase()
+}
+
+function saveBlob(blob: Blob, name: string) {
   const link = document.createElement('a')
-  link.download = (generated?.name ?? name).replace(/[\\/:*?"<>|]/g, '-').slice(0, 80) + '.png'
-  if (generated && imageFormat(src) === 'png') {
-    // A generated PNG already is the full-resolution export. Drawing it to
-    // canvas would alter the encoded bytes and could downsample large scenes.
-    link.href = src
-    link.click()
-    return
-  }
+  link.download = name
+  link.href = URL.createObjectURL(blob)
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+}
+
+// readAssets accepts only inline image URLs. Keep raster originals byte-for-byte.
+// SVGs are always rasterized so a downloaded file cannot run project scripts.
+async function exportAsset(asset: Asset, generated?: GeneratedImage, asPng = false) {
+  const { src, format } = asset
+  const original = format === 'PNG' || (!asPng && format !== 'SVG')
+  const name = filename(asset, generated, original ? format : 'PNG')
+  if (original) return { name, blob: await (await fetch(src)).blob() }
   const image = new Image()
   image.src = src
   await image.decode()
@@ -247,9 +349,221 @@ async function downloadImage({ src, name }: Asset, generated?: GeneratedImage) {
   ctx.drawImage(image, 0, 0, canvas.width, canvas.height)
   const png = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve))
   if (!png) throw Error()
-  link.href = URL.createObjectURL(png)
-  link.click()
-  setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+  return { name, blob: png }
+}
+
+// PNG and WebP are already compressed. ZIP's store mode keeps the payloads
+// intact and uses only one image's worth of temporary memory for each CRC.
+async function archiveAssets(assets: Asset[], layers: Map<string, GeneratedImage>) {
+  if (assets.length >= 0xffff) throw Error()
+  const crcTable = Uint32Array.from({ length: 256 }, (_, value) => {
+    for (let bit = 0; bit < 8; bit++) value = (value >>> 1) ^ (value & 1 ? 0xedb88320 : 0)
+    return value
+  })
+  const entries: BlobPart[] = []
+  const directory: BlobPart[] = []
+  const encoder = new TextEncoder()
+  let offset = 0
+  let directorySize = 0
+  for (const [index, asset] of assets.entries()) {
+    const { name, blob } = await exportAsset(asset, layers.get(asset.src))
+    const path = encoder.encode(String(index + 1).padStart(2, '0') + '-' + name)
+    let crc = 0xffffffff
+    for (const byte of new Uint8Array(await blob.arrayBuffer())) {
+      crc = (crc >>> 8) ^ crcTable[(crc ^ byte) & 255]
+    }
+    const header = new DataView(new ArrayBuffer(30))
+    header.setUint32(0, 0x04034b50, true)
+    header.setUint16(4, 20, true)
+    header.setUint16(6, 0x0800, true) // UTF-8
+    header.setUint16(12, 33, true) // 1980-01-01, earliest DOS date
+    header.setUint32(14, ~crc, true)
+    header.setUint32(18, blob.size, true)
+    header.setUint32(22, blob.size, true)
+    header.setUint16(26, path.length, true)
+    entries.push(header, path, blob)
+    const record = new DataView(new ArrayBuffer(46))
+    record.setUint32(0, 0x02014b50, true)
+    record.setUint16(4, 20, true)
+    new Uint8Array(record.buffer).set(new Uint8Array(header.buffer, 4), 6)
+    record.setUint32(42, offset, true)
+    directory.push(record, path)
+    offset += header.byteLength + path.length + blob.size
+    directorySize += record.byteLength + path.length
+    if (offset + directorySize >= 0xffffffff) throw Error()
+  }
+  const end = new DataView(new ArrayBuffer(22))
+  end.setUint32(0, 0x06054b50, true)
+  end.setUint16(8, assets.length, true)
+  end.setUint16(10, assets.length, true)
+  end.setUint32(12, directorySize, true)
+  end.setUint32(16, offset, true)
+  return new Blob([...entries, ...directory, end], { type: 'application/zip' })
+}
+
+function AssetViewer({
+  asset,
+  generated,
+  index,
+  count,
+  move,
+  close,
+  download,
+  attach,
+}: {
+  asset: Asset
+  generated?: GeneratedImage
+  index: number
+  count: number
+  move: (delta: number) => void
+  close: () => void
+  download: () => void
+  attach?: () => void
+}) {
+  const [zoom, setZoom] = useState(100)
+  const [dimensions, setDimensions] = useState<{ width: number; height: number }>()
+  const [bytes, setBytes] = useState<number>()
+  const [failed, setFailed] = useState(false)
+  const viewport = useRef<HTMLDivElement>(null)
+  const name = filename(asset, generated)
+  useEffect(() => {
+    const controller = new AbortController()
+    fetch(asset.src, { signal: controller.signal })
+      .then((response) => response.blob())
+      .then((blob) => setBytes(blob.size))
+      .catch(() => {
+        if (!controller.signal.aborted) setFailed(true)
+      })
+    viewport.current?.focus()
+    return () => controller.abort()
+  }, [asset.src])
+  useLayoutEffect(() => {
+    const box = viewport.current!
+    box.scrollLeft = (box.scrollWidth - box.clientWidth) / 2
+    box.scrollTop = (box.scrollHeight - box.clientHeight) / 2
+  }, [zoom, dimensions])
+  const shrink = () => setZoom((value) => Math.max(25, value - 25))
+  const grow = () => setZoom((value) => Math.min(500, value + 25))
+  const reset = () => setZoom(100)
+  const shortcuts: Record<string, () => void> = {
+    Escape: close,
+    ArrowLeft: () => move(-1),
+    ArrowRight: () => move(1),
+    '-': shrink,
+    '+': grow,
+    '=': grow,
+    '0': reset,
+  }
+  return (
+    <section
+      className="asset-viewer"
+      aria-label="素材详情"
+      onKeyDown={(event) => {
+        if (event.ctrlKey || event.metaKey || event.altKey || !Object.hasOwn(shortcuts, event.key)) return
+        event.preventDefault()
+        event.stopPropagation()
+        shortcuts[event.key]()
+      }}
+    >
+      <header>
+        <button className="panel-action" title="返回素材列表 (Esc)" onClick={close}>
+          <ArrowLeft />
+          返回
+        </button>
+        <div role="group" aria-label="切换素材">
+          <button
+            className="icon"
+            aria-label="上一个"
+            title="上一个 (←)"
+            disabled={count < 2}
+            onClick={() => move(-1)}
+          >
+            <ChevronLeft />
+          </button>
+          <span aria-live="polite">
+            {index + 1} / {count}
+          </span>
+          <button
+            className="icon"
+            aria-label="下一个"
+            title="下一个 (→)"
+            disabled={count < 2}
+            onClick={() => move(1)}
+          >
+            <ChevronRight />
+          </button>
+        </div>
+        <button
+          className="panel-action"
+          aria-label="下载当前素材"
+          title={asset.format === 'SVG' ? '下载为 PNG' : '下载原图'}
+          disabled={failed}
+          onClick={download}
+        >
+          <Download />
+          下载
+        </button>
+      </header>
+      <div
+        className="asset-viewport"
+        tabIndex={-1}
+        ref={viewport}
+        onDoubleClick={() => setZoom(zoom === 100 ? 200 : 100)}
+      >
+        {failed ? (
+          <span>无法预览这张图片</span>
+        ) : (
+          <img
+            src={asset.src}
+            alt={name}
+            style={
+              dimensions
+                ? { width: 'min(' + zoom + 'cqw, ' + (zoom * dimensions.width) / dimensions.height + 'cqh)' }
+                : { visibility: 'hidden' }
+            }
+            onLoad={({ currentTarget }) =>
+              setDimensions({ width: currentTarget.naturalWidth, height: currentTarget.naturalHeight })
+            }
+            onError={() => setFailed(true)}
+          />
+        )}
+      </div>
+      <footer>
+        <div className="asset-metadata">
+          <b title={name}>{name}</b>
+          <small>
+            {dimensions && dimensions.width + ' × ' + dimensions.height + ' px'}
+            {bytes !== undefined && ' · ' + byteSize(bytes)}
+          </small>
+        </div>
+        <div className="asset-controls">
+          <div role="group" aria-label="图片缩放">
+            <button
+              className="icon"
+              aria-label="缩小"
+              title="缩小 (-)"
+              onClick={shrink}
+              disabled={zoom <= 25}
+            >
+              <Minus />
+            </button>
+            <button title="适应窗口 (0)" aria-label="重置缩放" onClick={reset}>
+              {zoom}%
+            </button>
+            <button className="icon" aria-label="放大" title="放大 (+)" onClick={grow} disabled={zoom >= 500}>
+              <Plus />
+            </button>
+          </div>
+          {attach && (
+            <button className="panel-action blue" disabled={failed} onClick={attach}>
+              <Plus />
+              添加到聊天
+            </button>
+          )}
+        </div>
+      </footer>
+    </section>
+  )
 }
 
 function AssetCard({
@@ -257,12 +571,16 @@ function AssetCard({
   generated,
   selected,
   select,
+  inspect,
+  openRef,
   download,
 }: {
   asset: Asset
   generated?: GeneratedImage
   selected: boolean
   select: () => void
+  inspect: () => void
+  openRef?: React.Ref<HTMLButtonElement>
   download: () => void
 }) {
   const [failed, setFailed] = useState(false)
@@ -271,32 +589,42 @@ function AssetCard({
   const title = '下载 ' + name + ' 为 PNG'
   return (
     <article className="asset-card" data-layer={generated?.layer}>
-      <button
-        className="asset-select"
-        aria-label={'选择 ' + name}
-        aria-pressed={selected}
-        onClick={select}
-        disabled={failed}
-      >
-        <span className="asset-preview" data-sheet={!!generated?.columns}>
-          {failed ? (
-            <ImageOff aria-label="无法预览" />
-          ) : (
-            <img
-              src={asset.src}
-              alt={asset.name}
-              draggable={false}
-              loading="lazy"
-              onError={() => setFailed(true)}
-            />
-          )}
-        </span>
-        <span className="asset-caption">
-          <b title={asset.name}>{name}</b>
-          <small>{asset.format}</small>
-        </span>
-        {selected && <Check className="asset-check" />}
-      </button>
+      <div className="asset-item">
+        <button
+          className="asset-open"
+          ref={openRef}
+          aria-label={'查看素材 · ' + name}
+          onClick={inspect}
+          disabled={failed}
+        >
+          <span className="asset-preview" data-sheet={!!generated?.columns}>
+            {failed ? (
+              <ImageOff aria-label="无法预览" />
+            ) : (
+              <img
+                src={asset.src}
+                alt={asset.name}
+                draggable={false}
+                loading="lazy"
+                onError={() => setFailed(true)}
+              />
+            )}
+          </span>
+        </button>
+        <button
+          className="asset-select"
+          aria-label={'选择 ' + name}
+          aria-pressed={selected}
+          onClick={select}
+          disabled={failed}
+        >
+          <span className="asset-caption">
+            <b title={asset.name}>{name}</b>
+            <small>{asset.format}</small>
+          </span>
+          {selected && <Check className="asset-check" />}
+        </button>
+      </div>
       {generated && !failed && (
         <button
           className="asset-inspect"
@@ -319,10 +647,12 @@ export function Assets({
   file,
   warn,
   project,
+  attachAsset,
 }: {
   file: Pick<AppFile, 'html'>
   warn: Props['warn']
   project?: Project
+  attachAsset?: Props['attachAsset']
 }) {
   // A draft may reuse assets from the selected file before its own revision exists.
   const layers = useMemo(() => {
@@ -334,6 +664,12 @@ export function Assets({
   const [query, setQuery] = useState('')
   const [layout, setLayout] = useState<'grid' | 'list'>('grid')
   const [selected, select] = useState<Asset>()
+  const [inspected, inspect] = useState<Asset>()
+  const selectedButton = useRef<HTMLButtonElement>(null)
+  useLayoutEffect(() => {
+    if (!inspected) selectedButton.current?.focus()
+  }, [inspected])
+  const [packing, setPacking] = useState(false)
   const [format, filter] = useState('')
   useEffect(() => {
     let active = true
@@ -355,8 +691,48 @@ export function Assets({
         .includes(query.trim().toLowerCase()),
   )
   const current = selected && visible?.includes(selected) ? selected : undefined
-  const download = (asset: Asset) =>
-    downloadImage(asset, layers.get(asset.src)).catch(() => warn('这张图片无法导出。'))
+  const attach = (asset: Asset) => {
+    const { selector } = asset
+    if (!attachAsset || selector.length > 2048) return
+    const name = layers.get(asset.src)?.name ?? asset.name
+    const text = name.replace(/\s+/g, ' ').trim().slice(0, 80)
+    return () => attachAsset({ label: '素材', text: /^data:/i.test(text) ? asset.format : text, selector })
+  }
+  const attachSelected = current && attach(current)
+  const download = (asset: Asset, asPng = true) =>
+    exportAsset(asset, layers.get(asset.src), asPng)
+      .then(({ blob, name }) => saveBlob(blob, name))
+      .catch(() => warn('这张图片无法导出。'))
+  const downloadAll = async () => {
+    if (!assets?.length || packing) return
+    setPacking(true)
+    try {
+      saveBlob(await archiveAssets(assets, layers), '全部素材.zip')
+    } catch {
+      warn('素材打包失败，请尝试单独下载。')
+    } finally {
+      setPacking(false)
+    }
+  }
+  if (inspected && visible?.includes(inspected)) {
+    const index = visible.indexOf(inspected)
+    return (
+      <AssetViewer
+        key={index}
+        asset={inspected}
+        generated={layers.get(inspected.src)}
+        index={index}
+        count={visible.length}
+        close={() => {
+          select(inspected)
+          inspect(undefined)
+        }}
+        move={(delta) => inspect(visible[(index + delta + visible.length) % visible.length])}
+        download={() => download(inspected, false)}
+        attach={attach(inspected)}
+      />
+    )
+  }
   return (
     <>
       <div className="asset-toolbar">
@@ -417,6 +793,22 @@ export function Assets({
           ))}
         </select>
         {visible && <small>{visible.length} 项</small>}
+        <div className="asset-actions">
+          {attachSelected && (
+            <button onClick={attachSelected}>
+              <Plus />
+              添加到聊天
+            </button>
+          )}
+          <button
+            onClick={downloadAll}
+            disabled={packing || !assets?.length}
+            title="所有素材打包为 ZIP，SVG 转为 PNG"
+          >
+            <Download />
+            {packing ? '打包中…' : '下载所有素材'}
+          </button>
+        </div>
       </div>
       {visible?.length ? (
         <div
@@ -430,6 +822,8 @@ export function Assets({
               generated={layers.get(asset.src)}
               selected={asset === current}
               select={() => select(asset === current ? undefined : asset)}
+              inspect={() => inspect(asset)}
+              openRef={asset === current ? selectedButton : undefined}
               download={() => download(asset)}
             />
           ))}

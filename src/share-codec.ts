@@ -25,6 +25,13 @@ function base64url(bytes: Uint8Array) {
 }
 
 export async function encodePage(html: string, viewerLength = 0): Promise<string> {
+  const maxGzip = Math.floor(((maxPayload - viewerLength) * 3) / 4)
+  return prefix + base64url(await gzipHtml(html, maxGzip))
+}
+
+// Shared by self-contained links and encrypted snapshots. Only the former
+// need to stop compression when the serialized URL would exceed its limit.
+export async function gzipHtml(html: string, maxGzip = Infinity): Promise<Uint8Array<ArrayBuffer>> {
   if (typeof html !== 'string' || !html.trim()) throw Error('请先生成网页再发布。')
   if (html.length > MAX_HTML) throw Error(oversized)
   const bytes = new TextEncoder().encode(html)
@@ -33,7 +40,6 @@ export async function encodePage(html: string, viewerLength = 0): Promise<string
   if (new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes) !== html)
     throw Error('网页源码包含无效字符，请修正后再发布。')
   if (typeof CompressionStream === 'undefined') throw Error(unsupported)
-  const maxGzip = Math.floor(((maxPayload - viewerLength) * 3) / 4)
   const reader = new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip')).getReader()
   try {
     const chunks: Uint8Array<ArrayBuffer>[] = []
@@ -45,7 +51,7 @@ export async function encodePage(html: string, viewerLength = 0): Promise<string
       if (size > maxGzip) throw new LinkTooLong()
       chunks.push(value)
     }
-    return prefix + base64url(new Uint8Array(await new Blob(chunks).arrayBuffer()))
+    return new Uint8Array(await new Blob(chunks).arrayBuffer())
   } catch (err) {
     if (err instanceof LinkTooLong) throw err
     throw Error('网页压缩失败，请重试或导出 HTML。')
@@ -55,10 +61,13 @@ export async function encodePage(html: string, viewerLength = 0): Promise<string
   }
 }
 
-async function inflate(bytes: Uint8Array<ArrayBuffer>) {
+export async function inflateHtml(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
   // Reject impossible sizes before inflating. ISIZE is untrusted, so also
   // enforce the limit on actual output and read to EOF for gzip CRC checks.
-  const size = new DataView(bytes.buffer).getUint32(bytes.length - 4, true)
+  const size = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(
+    bytes.length - 4,
+    true,
+  )
   if (size === 0 || size > MAX_HTML) throw Error()
   const output = new Uint8Array(size)
   let offset = 0
@@ -82,7 +91,9 @@ async function inflate(bytes: Uint8Array<ArrayBuffer>) {
       written += value.length
     }
     if (written !== size) throw Error()
-    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(output)
+    const html = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(output)
+    if (!html.trim()) throw Error(invalid)
+    return html
   } finally {
     await reader.cancel().catch(() => {})
     reader.releaseLock()
@@ -104,9 +115,7 @@ export async function decodePage(fragment: string): Promise<string> {
     const bytes = new Uint8Array(binary.length)
     for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
     if (base64url(bytes) !== payload) throw Error()
-    const html = await inflate(bytes)
-    if (!html.trim()) throw Error()
-    return html
+    return await inflateHtml(bytes)
   } catch {
     throw Error(invalid)
   }

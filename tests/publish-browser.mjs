@@ -404,9 +404,9 @@ try {
   console.log('PASS · 全景原始交付在六种视口等比居中，奖品图像、名称与存档一致')
 
   const { tab: hd, frame: scene } = await open(visitor, '#sample=1.panorama-hd-1', '圣诞奇遇夜')
-  const size = await scene.locator('#scene').evaluate(async (image) => {
+  const size = await scene.locator('#scene[src^="blob:"]').evaluate(async (image) => {
     await image.decode()
-    return [image.naturalWidth, image.naturalHeight, image.src.startsWith('data:image/png;base64,')]
+    return [image.naturalWidth, image.naturalHeight, image.src.startsWith('blob:')]
   })
   assert.deepEqual(size, [3040, 855, true])
   const hdPrizes = ['围巾小熊', '雪人水晶球', '驯鹿金铃', '糖霜姜饼屋', '圣诞小火车', '星帽小企鹅']

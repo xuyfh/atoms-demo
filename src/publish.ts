@@ -1,6 +1,6 @@
 import { decodePage, encodePage, LinkTooLong } from './share-codec'
 import { MAX_HTML } from './limits.mjs'
-import { presetFor, presetPage } from './catalog'
+import { loadOriginal, packScene, unpackScene, sceneFor } from './scenes'
 
 const preset = 'sample=1.'
 const preview = 'preview=1.'
@@ -16,14 +16,20 @@ export function publicationUrl(fragment: string) {
 }
 
 async function publicationHtml(fragment: string) {
-  return fragment.startsWith(preset) ? presetPage(fragment.slice(preset.length)) : decodePage(fragment)
+  if (fragment.startsWith('cloud=1.')) return (await import('./remote-share')).loadShare(fragment)
+  if (fragment.startsWith('scene=1.')) return unpackScene(fragment)
+  if (!fragment.startsWith(preset)) return decodePage(fragment)
+  const key = fragment.slice(preset.length)
+  return sceneFor(key) ? (await loadOriginal(key)).html : (await import('./catalog')).presetPage(key)
 }
 
 export async function publish(html: string) {
-  const key = await presetFor(html)
-  const fragment = key
-    ? preset + key
-    : await encodePage(html, Math.max(publicationUrl('').length, viewer().href.length))
+  const overhead = Math.max(publicationUrl('').length, viewer().href.length)
+  let fragment = await packScene(html, overhead)
+  if (!fragment) {
+    const key = await (await import('./catalog')).presetFor(html)
+    fragment = key ? preset + key : await encodePage(html, overhead)
+  }
   if ((await publicationHtml(fragment)) !== html) throw Error('无法验证发布内容，请重试。')
   return fragment
 }

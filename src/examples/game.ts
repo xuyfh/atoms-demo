@@ -1,21 +1,24 @@
+import { loadOriginal, type Progress } from '../scenes'
 import { blank, uid, type GameExample, type Project } from '../model'
 import { inheritState } from '../store'
 
 type CapturedGame = Exclude<GameExample, 'christmas'>
 
-async function sample(example: CapturedGame) {
-  if (example === 'panorama-hd') {
-    const [{ recording, request }, { panoramaHdPage }] = await Promise.all([
-      import('./panorama-hd-run'),
-      import('./panorama-hd-page'),
+async function sample(example: CapturedGame, progress?: Progress) {
+  if (example === 'panorama-hd' || example === 'winter-fast') {
+    const latest = example === 'winter-fast'
+    const [{ recording, request }, { html, images }] = await Promise.all([
+      latest ? import('./winter-fast-run') : import('./panorama-hd-run'),
+      loadOriginal(example + '-1', progress),
     ])
     return {
-      recording,
+      recording: recording(images),
       request,
-      name: '圣诞礼盒 · 高清全景',
-      html: panoramaHdPage,
-      summary:
-        '点击礼盒揭晓奖品，拉宽预览可查看高清全景。点「4× 回放」查看团队如何向两侧扩图、组合盒身与盒盖，并编排开盒动画。',
+      name: latest ? '圣诞奇遇夜 · 幸运礼盒' : '圣诞礼盒 · 高清全景',
+      html,
+      summary: latest
+        ? '任选一只礼盒拆开惊喜，点击「抽奖记录」查看奖品。点「4× 回放」查看团队绘制背景、盒身、盒盖和奖品，向两侧扩图并编排开盖动画的全过程。'
+        : '点击礼盒揭晓奖品，拉宽预览可查看高清全景。点「4× 回放」查看团队如何向两侧扩图、组合盒身与盒盖，并编排开盒动画。',
     }
   }
   if (example === 'panorama') {
@@ -66,10 +69,14 @@ async function sample(example: CapturedGame) {
   }
 }
 
-export async function gameExample(projects: Project[], example: CapturedGame): Promise<Project> {
+export async function gameExample(
+  projects: Project[],
+  example: CapturedGame,
+  progress?: Progress,
+): Promise<Project> {
   const saved = projects.find((p) => p.example === example && p.versions[0]?.recorded)
   if (saved) return { ...saved, active: 0 }
-  const { name, html, recording, request, summary } = await sample(example)
+  const { name, html, recording, request, summary } = await sample(example, progress)
   return {
     ...blank(),
     name,
