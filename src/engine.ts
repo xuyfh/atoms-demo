@@ -1,5 +1,5 @@
 import { check } from './sandbox'
-import { prepareGuestPage } from './guest-assets.mjs'
+import { connectDesk, deskModel, generateDesk, type DeskRequest, type GuestAccess } from './desk-client'
 import { buildPrompt } from './buildPrompt.mjs'
 import { MAX_HTML, PAGE_LIMIT_LABEL } from './limits.mjs'
 import type { Actor } from './team'
@@ -160,13 +160,7 @@ export type Service = {
   a: string
   b: string
 }
-export type GuestAccess = {
-  provider: 'OpenAI' | 'OpenRouter'
-  perVisitor: number
-  daily: number
-  expiresAt: number
-}
-type GenerationService = Service & { guest?: { onRemaining: (count: number) => void } }
+type GenerationService = Service & { guest?: { request: DeskRequest; onRemaining: (count: number) => void } }
 export const defaults: Service = { mode: 'local', provider: 'DeepSeek', key: '', a: 'deepseek-chat', b: '' }
 export type Capabilities = {
   models: string[]
@@ -176,41 +170,31 @@ export type Capabilities = {
   guestUnavailable?: string
 }
 export const offline: Capabilities = { models: [], codex: false, team: false }
-function validGuest(value: unknown): value is GuestAccess {
-  if (!value || typeof value !== 'object') return false
-  const { provider, perVisitor, daily, expiresAt } = value as Partial<GuestAccess>
-  return (
-    (provider === 'OpenRouter' || provider === 'OpenAI') &&
-    [perVisitor, daily, expiresAt].every((n) => typeof n === 'number' && Number.isSafeInteger(n) && n > 0)
-  )
+async function deskCapabilities(token?: string): Promise<Capabilities> {
+  const result = await connectDesk(token)
+  return { ...offline, ...result, models: result.guest ? [deskModel] : [] }
 }
 export async function config(): Promise<Capabilities> {
+  const token = new URLSearchParams(location.hash.slice(1)).get('desk')
+  if (token !== null) history.replaceState(null, '', location.pathname + location.search)
   if (location.hostname.endsWith('.github.io')) return offline
-  const fallback = location.hostname.endsWith('.chatgpt.site')
-    ? { ...offline, guestUnavailable: '暂时连不上在线 Codex。已启用本地引擎，可刷新页面重新连接。' }
-    : offline
+  if (location.hostname.endsWith('.chatgpt.site')) return deskCapabilities(token ?? undefined)
   try {
     const response = await fetch('./api/config', {
       signal: AbortSignal.timeout(4500),
       cache: 'no-store',
       redirect: 'error',
     })
-    if (!response.ok) return fallback
+    if (!response.ok) return offline
     const body = await response.json()
+    if (body?.desk === true) return deskCapabilities(token ?? undefined)
     const models =
       body?.available === true && Array.isArray(body.models)
         ? body.models.filter((m: unknown): m is string => typeof m === 'string' && !!m.trim())
         : []
-    if (body?.publicCodex === true) {
-      // Hosted generation never grants access to the local CLI, teams or share bridge.
-      if (!models.length || !validGuest(body.guest)) return fallback
-      return { ...offline, models, guest: body.guest }
-    }
-    if (body?.available === false && typeof body.guestUnavailable === 'string')
-      return { ...offline, guestUnavailable: body.guestUnavailable }
     return { models, codex: body?.codex === true, team: body?.codex === true && body?.team === true }
   } catch {
-    return fallback
+    return offline
   }
 }
 async function remote(
@@ -225,10 +209,12 @@ async function remote(
   const direct = service.mode === 'direct'
   const codex = service.mode === 'codex'
   const guest = service.mode === 'cloud' ? service.guest : undefined
-  const streaming = codex || !!guest
+  if (guest) {
+    const page = await generateDesk(guest.request, variant, guest.onRemaining, signal, report)
+    return { ...remoteFile(page, variant, prompt, deskModel, true), desk: true }
+  }
   const model = variant === 'B' && service.b.trim() ? service.b.trim() : service.a.trim()
-  const prepared = guest ? prepareGuestPage(previous?.html) : undefined
-  const source = prepared ? prepared.source : previous?.html
+  const source = previous?.html
   const body = direct
     ? {
         model,
@@ -247,41 +233,39 @@ async function remote(
       }
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
   if (direct) headers.Authorization = 'Bearer ' + service.key.trim()
-  if (streaming) headers.Accept = 'application/x-ndjson'
-  const complete = !streaming ? startStep(report, 'generate', previous ? '修改网页' : '生成网页') : null
+  if (codex) headers.Accept = 'application/x-ndjson'
+  const complete = !codex ? startStep(report, 'generate', previous ? '修改网页' : '生成网页') : null
   const response = await fetch(direct ? providers[service.provider] : './api/generate', {
     method: 'POST',
     headers,
     body: JSON.stringify(body),
     signal: AbortSignal.any([
       signal,
-      AbortSignal.timeout(codex ? (service.team ? 930_000 : 630_000) : guest ? 195_000 : 105_000),
+      AbortSignal.timeout(codex ? (service.team ? 930_000 : 630_000) : 105_000),
     ]),
     redirect: 'error',
-    credentials: guest ? 'same-origin' : 'omit',
+    credentials: 'omit',
   })
-  const remaining = response.headers.get('X-Forma-Remaining')
-  if (guest && remaining && /^\d+$/.test(remaining) && Number.isSafeInteger(Number(remaining)))
-    guest.onRemaining(Number(remaining))
   const result =
-    streaming && response.ok && response.headers.get('content-type')?.split(';')[0] === 'application/x-ndjson'
+    codex && response.ok && response.headers.get('content-type')?.split(';')[0] === 'application/x-ndjson'
       ? await readGeneration(response, report, service.team ? draft : undefined)
       : await response.json().catch(() => null)
   if (!response.ok)
     throw Error(
       !direct && typeof result?.error === 'string'
         ? result.error
-        : guest
-          ? '在线 Codex 请求失败（' + response.status + '），请稍后重试或切换到本地引擎。'
-          : '模型请求失败（' + response.status + '），请检查密钥、模型名称或额度。',
+        : '模型请求失败（' + response.status + '），请检查密钥、模型名称或额度。',
     )
-  const raw = direct
-    ? result?.choices?.[0]?.message?.content
-    : prepared && typeof result?.html === 'string'
-      ? prepared.restore(result.html)
-      : result?.html
-  const html =
+  const raw = direct ? result?.choices?.[0]?.message?.content : result?.html
+  const file = remoteFile(raw, variant, prompt, direct ? model : result.model)
+  complete?.('已收到完整的 index.html。')
+  return file
+}
+function remoteFile(raw: unknown, variant: Variant, prompt: string, model: string, exact = false): AppFile {
+  const page =
     typeof raw === 'string' ? raw.match(/(?:<!doctype html>\s*)?<html[\s\S]*?<\/html>/i)?.[0] : undefined
+  // The desk verifies previous HTML byte for byte. Keep whitespace and the original doctype.
+  const html = exact && page && typeof raw === 'string' ? raw : page
   if (!html || !/<script[\s>]/i.test(html)) throw Error('返回的网页不完整或没有交互脚本，请重试。')
   if (html.length > MAX_HTML || new Blob([html]).size > MAX_HTML)
     throw Error('网页超过 ' + PAGE_LIMIT_LABEL + '，请减少素材后重试。')
@@ -290,8 +274,7 @@ async function remote(
   template.innerHTML = html
   const title =
     template.content.querySelector('title')?.textContent?.trim().slice(0, 40) || prompt.slice(0, 16)
-  complete?.('已收到完整的 index.html。')
-  return { id: uid(), opts: { variant }, title, html, model: direct ? model : result.model }
+  return { id: uid(), opts: { variant }, title, html, model }
 }
 export async function generate(
   prompt: string,

@@ -29,6 +29,7 @@ import {
 } from './model'
 import { finish, newRun, updateStep } from './runs'
 import { cloneLayers } from './layers'
+import { deskRequest } from './desk-client'
 import { config, defaults, generate, offline, seed, type Service, type Capabilities } from './engine'
 import { loadProjects, saveProject, removeProject, inheritState } from './store'
 import { BuildWorkspace } from './BuildWorkspace'
@@ -97,6 +98,7 @@ function draftProject(projects: Project[]) {
 
 function restoreMode({ models, guest }: Capabilities): Service['mode'] {
   try {
+    if (guest?.invited) sessionStorage.removeItem(modeKey)
     const prior = sessionStorage.getItem(modeKey)
     if (prior === 'local') return 'local'
     if (prior === 'cloud') return models.length ? 'cloud' : 'local'
@@ -164,6 +166,7 @@ function App() {
   const [full, expand] = useState(false)
   const [pane, setPane] = useState<'chat' | 'work'>('work')
   const [{ models, codex, team: available, guest, guestUnavailable }, setCapabilities] = useState(offline)
+  const [reconnecting, setReconnecting] = useState(false)
   const [remaining, setRemaining] = useState<number>()
   const [team, setTeamMode] = useState(false)
   const [recipient, setRecipient] = useState<Actor>()
@@ -416,6 +419,23 @@ function App() {
     issue('')
     warn('模型设置已更新')
   }
+  async function reconnect() {
+    if (reconnecting || controller.current) return
+    setReconnecting(true)
+    try {
+      const next = await config()
+      if (controller.current) return
+      if (next.guest) {
+        setCapabilities(next)
+        applyService({ ...defaults, mode: 'cloud' })
+      } else {
+        warn(next.guestUnavailable ?? '暂时无法连接远程演示，请稍后重试。')
+        if (next.guestUnavailable) setCapabilities(next)
+      }
+    } finally {
+      setReconnecting(false)
+    }
+  }
   function switchDesign(next: DesignMode) {
     preview(null)
     setDesign(next)
@@ -575,6 +595,12 @@ function App() {
     const file = current(base)
     const prompt = text.trim()
     if (!prompt || controller.current) return
+    const request = service.mode === 'cloud' && guest ? deskRequest(prompt, file) : undefined
+    if (request && 'error' in request) {
+      issue(request.error)
+      setPane('chat')
+      return
+    }
     if (file && (!file.kind || target) && service.mode === 'local') {
       issue('按元素或源码继续修改需要连接模型。也可以直接使用预览中的「修改文本」和「主题」。')
       setPane('chat')
@@ -594,8 +620,7 @@ function App() {
     issue('')
     const coordinated = team && available && service.mode === 'codex'
     const agent = coordinated && !queued ? recipient : undefined
-    const visitor = service.mode === 'cloud' && !!guest
-    if (visitor) setRemaining(undefined)
+    if (request) setRemaining(undefined)
     // Parallel A/B responses can arrive out of order. Use the lower balance
     // returned by the server for this submission, including failed attempts.
     function onRemaining(value: number) {
@@ -603,8 +628,8 @@ function App() {
     }
     const provider = coordinated
       ? { ...service, team: true, recipient: agent }
-      : visitor
-        ? { ...service, guest: { onRemaining } }
+      : request
+        ? { ...service, guest: { request, onRemaining } }
         : service
     const variants = dual ? (['A', 'B'] as const) : (['A'] as const)
     const id = uid()
@@ -618,7 +643,7 @@ function App() {
             : coordinated
               ? 'Codex CLI · 团队'
               : model,
-        visitor,
+        !!request,
       ),
     )
     // Each request owns its records. Only publish immutable snapshots to React.
@@ -856,7 +881,7 @@ function App() {
               href={onlineCodex}
               rel="noopener noreferrer"
               target="_blank"
-              title="查看云端 Codex 体验状态，当前项目留在此处"
+              title="前往协作空间或查看受邀演示状态，当前项目留在此处"
             >
               <Sparkles />
               云端工作台
@@ -999,6 +1024,7 @@ function App() {
           selectProject={open}
           mode={service.mode}
           guest={service.mode === 'cloud' ? guest : undefined}
+          {...{ reconnect, reconnecting }}
           guestUnavailable={service.mode === 'local' ? guestUnavailable : undefined}
           onlineCodex={onlineCodex}
           remaining={remaining}

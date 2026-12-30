@@ -92,6 +92,7 @@ export async function reserveGuest(
   const headers = { 'X-Forma-Remaining': String(remaining) }
   if (setCookie) headers['Set-Cookie'] = setCookie
   return {
+    id,
     remaining,
     headers,
     async release() {

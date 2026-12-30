@@ -150,6 +150,20 @@
   color: #63656e;
   line-height: 1.55;
 }
+.guest-help strong {
+  width: 100%;
+  color: #334bbc;
+  overflow-wrap: anywhere;
+}
+.guest-help .desk-unsupported {
+  color: #8a501d;
+}
+.guest-help button {
+  margin-left: 6px;
+  color: #374fc4;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 .guest-help b,
 .problem .try-local {
   color: #374fc4;

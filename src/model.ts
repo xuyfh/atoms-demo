@@ -80,6 +80,7 @@ export type Options = {
   square?: boolean
 }
 export interface AppFile {
+  desk?: true
   published?: string
   // Only a clone loses its original execution history. Refer to the img in
   // that immutable snapshot rather than storing a second copy of its bytes.

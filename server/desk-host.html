@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>演示主机 · Forma Studio</title>
+    <link rel="stylesheet" href="/host.css" />
+  </head>
+  <body>
+    <main>
+      <header>
+        <div class="wordmark">
+          <svg viewBox="0 0 32 32" width="31" height="31" aria-hidden="true">
+            <rect x="1" y="1" width="30" height="30" rx="9" fill="#475fff" />
+            <path d="M10 24V9h13l-2.5 4H14v3h6l-2.5 4H14v4z" fill="white" /></svg
+          >Forma Studio
+        </div>
+        <span>仅此 Mac 可管理</span>
+      </header>
+      <section class="summary">
+        <div>
+          <div id="status" role="status">正在连接站点</div>
+          <h1>Codex 演示主机</h1>
+          <p id="message">连接后，受邀浏览器提交的网页任务会自动运行。</p>
+        </div>
+        <button type="button" id="toggle" disabled>暂停接单</button>
+      </section>
+      <div class="metrics">
+        <div>已绑定浏览器<strong id="bound">—</strong></div>
+        <div>待领取邀请<strong id="unused">—</strong></div>
+        <div>今日剩余额度<strong id="left">—</strong></div>
+        <div>进行中<strong id="count">—</strong></div>
+      </div>
+      <div id="connection" hidden>
+        <p>暂时无法连接站点。可用独立窗口连接，演示期间请保持窗口开启。</p>
+        <button id="window">打开连接窗口</button>
+      </div>
+      <section class="invite">
+        <div class="row">
+          <div>
+            <h2>邀请体验</h2>
+            <p>每人一条链接，仅首个打开的浏览器可用。有效期 7 天。</p>
+          </div>
+          <button class="primary" id="invite" disabled>＋ 创建专属邀请</button>
+        </div>
+        <div id="share" hidden>
+          <div>
+            <b>专属邀请已生成</b>
+            <p id="expiry"></p>
+          </div>
+          <div class="row">
+            <button id="try">在此浏览器体验</button><button id="copy" class="primary">复制邀请链接</button>
+          </div>
+        </div>
+        <p id="notice" role="status"></p>
+      </section>
+      <section class="details">
+        <h2>自动接单范围</h2>
+        <p>
+          可以生成计数器、看板、节日抽奖等应用，也能修改本次演示的原版网页。主机只接收支持的应用类型和选项，不能执行访客命令或访问本机项目。
+        </p>
+        <p>
+          保持本页打开、Mac 联网且处于唤醒状态。使用本机 Codex 额度，按 UTC 日计数，全站每天 24
+          次，每位访客每天 6 次。并行两版计 2 次。
+        </p>
+        <div class="row">
+          <span id="activity">等待连接</span><button id="revoke" disabled>撤销全部邀请</button>
+        </div>
+      </section>
+      <dialog id="confirm">
+        <h2>撤销所有邀请并暂停接单？</h2>
+        <p>正在生成的任务会停止，已绑定的浏览器也会失去访问权限。已收到的作品会保留。</p>
+        <div class="row"><button id="cancel">取消</button><button id="confirm-revoke">确认撤销</button></div>
+      </dialog>
+    </main>
+    <iframe id="relay" hidden title="演示连接"></iframe>
+    <script src="/host.js"></script>
+  </body>
+</html>

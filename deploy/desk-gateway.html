@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <title>Forma · 演示连接</title>
+  <style>
+    body {
+      font:
+        16px system-ui,
+        sans-serif;
+      background: #f4f6fa;
+      color: #212638;
+      margin: 12vh auto;
+      width: min(450px, 86vw);
+    }
+    b {
+      font-size: 22px;
+    }
+    p {
+      line-height: 1.8;
+      color: #586279;
+    }
+  </style>
+  <b>Forma Studio</b>
+  <p id="info">此页面用于连接演示主机。请从主机控制台打开。</p>
+  <script>
+    const local = 'http://127.0.0.1:4198'
+    const host = window.parent !== window ? window.parent : window.opener
+    const actions = ['invite', 'revoke', 'pause', 'poll', 'progress', 'finish']
+    if (host) {
+      window.addEventListener('message', async (event) => {
+        if (event.origin !== local || event.source !== host || event.ports.length !== 1) return
+        const { action, signature, body } = event.data ?? {}
+        if (!actions.includes(action) || typeof body !== 'string' || typeof signature !== 'string') return
+        const port = event.ports[0]
+        try {
+          const reply = await fetch('/api/desk/' + action, {
+            method: 'POST',
+            credentials: 'omit',
+            redirect: 'error',
+            mode: 'same-origin',
+            headers: { 'Content-Type': 'application/json', 'X-Forma-Desk': signature },
+            referrerPolicy: 'strict-origin',
+            body,
+            signal: AbortSignal.timeout(13000),
+          })
+          port.postMessage({ status: reply.status, data: await reply.json() })
+        } catch {
+          port.postMessage({ status: 0 })
+        } finally {
+          port.close()
+        }
+      })
+      document.getElementById('info').textContent =
+        '连接窗口已打开。演示期间请保持此窗口开启，返回本机控制台查看状态。'
+      host.postMessage('forma-desk-ready', local)
+    }
+  </script>
+</html>

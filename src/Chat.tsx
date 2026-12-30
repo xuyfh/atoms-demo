@@ -42,7 +42,7 @@ import { TeamFaces } from './TeamFaces'
 import { TeamMenu, TeamPicker, TeamStrip, type TeamControls } from './TeamPicker'
 import { isActor, members, type Actor } from './team'
 import { Plan, shouldClarify } from './Plan'
-import type { GuestAccess } from './engine'
+import { deskRequest, type GuestAccess } from './desk-client'
 import type { DesignMode, DesignTarget } from './design'
 import {
   current,
@@ -91,6 +91,8 @@ interface Props extends TeamControls {
   mode: Mode
   guest?: GuestAccess
   guestUnavailable?: string
+  reconnect: () => void
+  reconnecting: boolean
   remaining?: number
   onlineCodex?: string
   useLocal: () => void
@@ -298,6 +300,8 @@ export function Chat({
   mode,
   guest,
   guestUnavailable,
+  reconnect,
+  reconnecting,
   remaining,
   onlineCodex,
   useLocal,
@@ -325,6 +329,7 @@ export function Chat({
   const log = useRef<HTMLDivElement>(null)
   const box = useRef<HTMLTextAreaElement>(null)
   const file = current(project)
+  const request = guest && !busy && input.trim() ? deskRequest(input.trim(), file) : undefined
   const theme = design === 'theme' && !!file
   const landing = home && !brief
   const ready = mode === 'codex' && available
@@ -348,7 +353,7 @@ export function Chat({
         ? '并行两版 · 使用本机额度'
         : '使用本机额度'
       : guest
-        ? '免登录 · 无需密钥'
+        ? '已受邀 · 无需密钥'
         : saved
   function fill(value: string) {
     clear()
@@ -374,9 +379,10 @@ export function Chat({
       return
     }
     if (theme) closeThemes()
-    const text = target ? input.trim() + '\n目标元素（仅供定位）' + JSON.stringify(target) : input.trim()
+    const text =
+      target && !guest ? input.trim() + '\n目标元素（仅供定位）' + JSON.stringify(target) : input.trim()
     if (text.length > 4000) return warn('选择的元素也会占用字数，请缩短需求。')
-    if (planning || (!file && shouldClarify(text))) {
+    if (planning || (!guest && !file && shouldClarify(text))) {
       clear()
       setBrief(text)
       change('')
@@ -549,7 +555,7 @@ export function Chat({
             <h1>你今天会构建什么？</h1>
             {onlineCodex && (
               <a className="codex-home" href={onlineCodex} target="_blank" rel="noopener noreferrer">
-                打开云端工作台，查看 Codex 体验状态 <ArrowUpRight />
+                打开云端工作台，查看受邀演示状态 <ArrowUpRight />
               </a>
             )}
           </div>
@@ -791,7 +797,7 @@ export function Chat({
                 <small>{usage}</small>
               </div>
               <div className="composer">
-                {target && (
+                {target && !guest && (
                   <div className="target-chip" title={target.selector}>
                     <MousePointerSquareDashed />
                     <span>
@@ -816,17 +822,21 @@ export function Chat({
                   placeholder={
                     queueing
                       ? '按 Return 将消息加入队列'
-                      : target
-                        ? '描述对所选元素的修改…'
-                        : planning
-                          ? '描述想法，先确认计划再构建…'
-                          : controls.team
-                            ? '让智能体团队实现你的想法，输入 @ 指定成员…'
-                            : file
-                              ? '让智能体实现你的想法…'
-                              : mode === 'local'
-                                ? '描述你的想法，或从下方的本地示例开始…'
-                                : '输入想法，描述希望用户能做的事…'
+                      : guest
+                        ? file
+                          ? '试试修改颜色、数量或玩法…'
+                          : '试试圣诞互动抽奖、计数器或项目看板…'
+                        : target
+                          ? '描述对所选元素的修改…'
+                          : planning
+                            ? '描述想法，先确认计划再构建…'
+                            : controls.team
+                              ? '让智能体团队实现你的想法，输入 @ 指定成员…'
+                              : file
+                                ? '让智能体实现你的想法…'
+                                : mode === 'local'
+                                  ? '描述你的想法，或从下方的本地示例开始…'
+                                  : '输入想法，描述希望用户能做的事…'
                   }
                 />
                 <div className="actions">
@@ -921,23 +931,43 @@ export function Chat({
       </div>
       {!replaying && guest && (
         <small className="guest-help">
+          {request &&
+            !problem &&
+            ('error' in request ? (
+              <strong className="desk-unsupported">{request.error}</strong>
+            ) : (
+              <strong>将交给 Codex 的任务为「{request.prompt}」</strong>
+            ))}
           <span>
-            需求{file && '和当前网页源码'}将发送至 {guest.provider}。请勿输入敏感信息。
+            演示会将支持的任务类型、参数和本次上版网页发送到主理人的 Mac 与 Codex。<b>请勿输入敏感信息。</b>
           </span>
           <span>
-            每位访客每天最多 {guest.perVisitor} 次，UTC 00:00 刷新。{dual && <b>双方案用 2 次。</b>}
+            每位访客每天最多 6 次，UTC 00:00 刷新。{dual && <b>双方案用 2 次。</b>}
             {remaining !== undefined && <b>剩余 {remaining} 次。</b>}
           </span>
         </small>
       )}
-      {!replaying && guestUnavailable && <small className="guest-help">{guestUnavailable}</small>}
+      {!replaying && guestUnavailable && (
+        <small className="guest-help">
+          <span>{guestUnavailable}</span>
+          <button type="button" onClick={reconnect} disabled={busy || reconnecting}>
+            {reconnecting ? '正在连接…' : '重新连接'}
+          </button>
+        </small>
+      )}
       {landing && (
         <div className="examples">
-          {kinds.map((k) => (
-            <button key={k} onClick={() => fill(ideas[k])}>
-              {labels[k]}
-            </button>
-          ))}
+          {guest
+            ? ['圣诞互动抽奖小游戏', '计数器', '项目看板'].map((idea) => (
+                <button key={idea} onClick={() => fill('做一个' + idea)}>
+                  {idea}
+                </button>
+              ))
+            : kinds.map((k) => (
+                <button key={k} onClick={() => fill(ideas[k])}>
+                  {labels[k]}
+                </button>
+              ))}
         </div>
       )}
     </aside>

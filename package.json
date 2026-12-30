@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build && node deploy/build-site.mjs",
+    "desk": "node server/desk-host.mjs",
     "cloud": "npm run build && node server/index.mjs --cloud",
     "start": "node server/index.mjs",
     "codex": "npm run build && node server/index.mjs --codex",

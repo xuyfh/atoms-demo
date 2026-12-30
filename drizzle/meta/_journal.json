@@ -29,6 +29,13 @@
       "when": 1798629533000,
       "tag": "0003_guest_quota",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1798632327171,
+      "tag": "0004_desk",
+      "breakpoints": true
     }
   ]
 }

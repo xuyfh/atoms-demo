@@ -18,7 +18,8 @@ import {
   Folder,
   RotateCcw,
 } from 'lucide-react'
-import { providers, type GuestAccess, type Service } from './engine'
+import { providers, type Service } from './engine'
+import type { GuestAccess } from './desk-client'
 import type { Project, Revision, Mode, GeneratedImage } from './model'
 import { teamUsage } from './team'
 import { imageFormat } from './inline-image.mjs'
@@ -248,9 +249,9 @@ export function Settings({
       ? [
           {
             id: 'cloud' as const,
-            label: guest ? '在线 Codex' : '服务端模型',
+            label: guest ? models[0] : '服务端模型',
             icon: <Server />,
-            sub: models.join(' / ') + (guest ? ' · 免登录，无需 API Key' : ''),
+            sub: guest ? '专属邀请 · 已授权此浏览器' : models.join(' / '),
           },
         ]
       : []),
@@ -295,14 +296,25 @@ export function Settings({
         {s.mode === 'cloud' && guest && (
           <>
             <p className="muted">
-              本站通过 {guest.provider} 调用 {models[0]}
-              。需求和当前网页源码会发送给模型，请先移除敏感信息。作品和历史版本保存在此浏览器。
+              仅供受邀者本人演示，请勿转发专属链接。主理人的 Codex 账号留在其 Mac
+              上。协作空间需要单独登录和项目邀请。
             </p>
             <p className="muted">
-              每位访客每天最多 {guest.perVisitor} 次，全站每天共享 {guest.daily} 次，UTC 00:00
-              刷新。双方案使用 2 次，已受理的请求即使停止或失败也会计次。体验截至{' '}
-              {new Date(guest.expiresAt).toLocaleString('zh-CN', { dateStyle: 'medium', timeStyle: 'short' })}
-              （本地时间）。
+              主理人的 Mac 与 Codex
+              会收到已匹配的任务类型、参数和本次演示的上一版网页。请勿输入敏感信息。可以生成圣诞抽奖、计数器、看板，再修改颜色、数量或玩法。手动编辑后的网页无法继续远程迭代。
+            </p>
+            <p className="muted">
+              每位访客每天最多 6 次，UTC 00:00 刷新。双方案使用 2 次，已受理的请求即使停止或失败也会计次。
+              {guest.expiresAt && (
+                <>
+                  授权截至{' '}
+                  {new Date(guest.expiresAt).toLocaleString('zh-CN', {
+                    dateStyle: 'medium',
+                    timeStyle: 'short',
+                  })}
+                  （本地时间）。
+                </>
+              )}
             </p>
           </>
         )}
