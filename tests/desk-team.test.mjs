@@ -86,6 +86,7 @@ async function fixtureCli(channel) {
   await call(leader, 'create_plan', {
     tasks: [{ actor: 'alex', title: privateText, description: privateText }],
   })
+  emit({ type: 'item.started', item: { type: 'tool_call', tool: 'collaborationspawn_agent' } })
   emit({
     type: 'item.completed',
     item: {
@@ -98,6 +99,7 @@ async function fixtureCli(channel) {
     },
   })
   const guide = await call(child, 'take_task', { role: 'alex' })
+  emit({ type: 'item.started', item: { type: 'tool_call', tool: 'collaborationwait_agent' } })
   assert.match(guide, /localStorage/)
   assert.ok(guide.includes(JSON.stringify({ request })))
   await call(child, 'write_design', { description: privateText })

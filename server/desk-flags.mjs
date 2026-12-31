@@ -34,13 +34,27 @@ export const deskRestrictions = [...common, '--enable', 'code_mode_host', '-c', 
 export const soloRestrictions = [...common, '--disable', 'code_mode', '--disable', 'code_mode_host']
 export const noAgents = ['--disable', 'multi_agent', '--disable', 'multi_agent_v2']
 
+// Codex reports native delegation both as a tool_call with its namespace
+// attached and as a collab_tool_call. Only the latter can establish a child
+// identity in createTeam. Never grant a role on the generic envelope.
+const coordination = new Set([
+  'spawn_agent',
+  'wait_agent',
+  'list_agents',
+  'followup_task',
+  'send_message',
+  'interrupt_agent',
+])
+const teamTools = new Set(Array.from(coordination, (name) => 'collaboration' + name))
+
 // The feature flags and sandbox restrict the tools before a turn starts.
 // If the CLI reports a different tool surface, discard the turn as well.
 export function checkDeskTool({ item }, mode) {
   if (!item) return
   switch (item.type) {
     case 'tool_call':
-      if (mode !== 'solo' && ['exec', 'wait'].includes(item.tool)) return
+      if ((mode === 'team' || mode === 'image') && ['exec', 'wait'].includes(item.tool)) return
+      if (mode === 'team' && teamTools.has(item.tool)) return
       break
     case 'mcp_tool_call':
       if (mode === 'team' && item.server === 'forma') return
