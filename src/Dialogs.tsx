@@ -20,7 +20,7 @@ import {
 } from 'lucide-react'
 import { providers, type Service } from './engine'
 import { deskTeamUsage, type GuestAccess } from './desk-client'
-import type { Project, Revision, Mode, GeneratedImage } from './model'
+import { labels, type Project, type Revision, type Mode, type GeneratedImage } from './model'
 import { teamUsage } from './team'
 import { imageFormat } from './inline-image.mjs'
 
@@ -235,7 +235,7 @@ export function Settings({
 }) {
   const [s, set] = useState(service)
   const modes: { id: Mode; label: string; icon: ReactNode; sub: string }[] = [
-    { id: 'local', label: '本地引擎', icon: <Laptop />, sub: '离线规则生成 · 七类应用与样式调整' },
+    { id: 'local', label: '本地引擎', icon: <Laptop />, sub: '离线模板生成与样式调整' },
     ...(codex
       ? [
           {
@@ -287,7 +287,8 @@ export function Settings({
         ))}
         {s.mode === 'local' && (
           <p className="muted">
-            在浏览器内匹配旅行、看板、专注、记账或习惯打卡模板，不调用大模型。双方案模式会生成两种排版。
+            在浏览器内匹配模板，不调用大模型。支持{Object.values(labels).join('、')}
+            。双方案模式会生成两种排版。
           </p>
         )}
         {s.mode === 'codex' && (
@@ -302,19 +303,18 @@ export function Settings({
           <>
             <p className="muted">
               {guest.public ? '打开工作台即可体验，无需安装 Codex。' : '请勿转发专属邀请链接。'}
-              主理人的 Codex 账号留在其 Mac 上。协作空间需要单独登录和项目邀请。
-            </p>
-            <p className="muted">
-              主理人的 Mac 与 Codex 会收到已匹配的任务类型和参数。请勿输入敏感信息。
-              可生成圣诞抽奖、计数器、看板，再修改颜色、数量或玩法。
-              单人模式迭代会提交上一版网页。手动编辑后的网页无法继续远程迭代。
+              请求会发送到主理人的 Mac 与 Codex。请勿输入敏感信息。协作空间需要单独登录和项目邀请。
             </p>
             {guest.team && (
               <p className="muted">
-                远程团队由 Mike 分配任务，可用 @ 指定成员。{deskTeamUsage}
-                迭代时仅发送原版摘要，由主机载入对应版本。单人和团队版本均沿用原模式修改。
+                远程团队按需求原文或确认后的计划生成离线单页应用，无需选择模板。应用数据保存在浏览器中，不接入外部服务。
+                Mike 分配任务，可用 @ 指定成员。{deskTeamUsage}迭代时，主机会读取对应的原版网页。
               </p>
             )}
+            <p className="muted">
+              单人模式发送匹配的任务类型和参数，迭代时还会发送上一版网页。
+              修改会沿用原来的生成模式。手动编辑后，请切回原版继续远程迭代。
+            </p>
             <p className="muted">
               {guest.trial
                 ? guest.trialRetry

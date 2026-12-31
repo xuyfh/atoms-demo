@@ -1,6 +1,6 @@
 import { pageIssue, MAX_HTML, PAGE_LIMIT_LABEL } from './html.mjs'
 import { buildPrompt } from '../src/buildPrompt.mjs'
-import { wantsFusion } from '../src/fusion-brief.mjs'
+import { teamReact } from './standalone-react.mjs'
 
 // A JSON-escaped control byte may take six bytes on the wire. Validate the decoded HTML separately.
 const MAX_REQUEST = MAX_HTML * 6 + 64 * 1024
@@ -150,24 +150,26 @@ function unwrap(text) {
 
 async function generate(config, { prompt, previous, variant, team, recipient }, signal, emit, draft) {
   const model = variant === 'B' ? config.alternate : config.primary
-  const fusion = team && (previous ? previous.includes('<script data-forma-react>') : wantsFusion(prompt))
-  const messages = [{ role: 'system', content: buildPrompt(variant, fusion) }]
+  const delivery = team ? await teamReact(prompt, previous) : undefined
+  if (delivery) previous = delivery.previous
+  const messages = [{ role: 'system', content: buildPrompt(variant, !!delivery) }]
   if (previous) messages.push({ role: 'user', content: '待编辑旧版网页：\n' + previous })
   messages.push({ role: 'user', content: prompt })
 
   async function attempt(number) {
     signal.throwIfAborted()
-    const html = unwrap(
+    const source = unwrap(
       config.cli
         ? await config.cli(messages, signal, previous, emit, {
             team,
             recipient,
-            ...(fusion ? { fusion } : {}),
-            ...(draft ? { draft } : {}),
+            ...(delivery ? { react: true } : {}),
+            ...(draft ? { draft: delivery ? (html) => draft(delivery.finish(html)) : draft } : {}),
           })
         : await complete(config, model, messages, signal),
     )
     signal.throwIfAborted()
+    const html = delivery ? delivery.finish(source) : source
     const check = {
       id: 'api-check-' + number,
       kind: 'check',

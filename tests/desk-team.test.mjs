@@ -4,14 +4,14 @@ import { access, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, delimiter } from 'node:path'
 import sharp from 'sharp'
-import { deskBrief } from '../src/desk-brief.mjs'
+import { checkDeskTool } from '../server/desk-flags.mjs'
 import { MAX_HTML } from '../src/limits.mjs'
 import { generateDeskTeam } from '../server/desk-team.mjs'
 import { collectImages } from '../server/page-art.mjs'
 
-const build = { prompt: deskBrief('帮我做一个圣诞互动抽奖小游戏', false), variant: 'A' }
+const build = { prompt: '帮我做一个圣诞互动抽奖小游戏', variant: 'A' }
 const edit = {
-  prompt: deskBrief('改成四个礼盒，开奖时加彩带特效，保留已有中奖历史，优化手机布局', true),
+  prompt: '改成四个礼盒，开奖时加彩带特效，保留已有中奖历史，优化手机布局',
   variant: 'B',
 }
 const denied = { message: '未能完成团队生成。' }
@@ -79,7 +79,10 @@ async function fixtureCli(channel) {
   emit({ type: 'item.completed', item: { type: 'agent_message', phase: 'commentary', text: privateText } })
   emit({ type: 'item.started', item: { type: 'mcp_tool_call', server: 'forma', tool: 'read_brief' } })
   const brief = await call(leader, 'read_brief')
-  const editing = brief.includes('上一版')
+  const editing = fs.existsSync(join(process.cwd(), 'index.html'))
+  const { request } = JSON.parse(brief.split('\n').at(-1))
+  assert.ok(!input.includes(request))
+  assert.ok(!args.some((arg) => arg.includes(request)))
   await call(leader, 'create_plan', {
     tasks: [{ actor: 'alex', title: privateText, description: privateText }],
   })
@@ -96,6 +99,7 @@ async function fixtureCli(channel) {
   })
   const guide = await call(child, 'take_task', { role: 'alex' })
   assert.match(guide, /localStorage/)
+  assert.ok(guide.includes(JSON.stringify({ request })))
   await call(child, 'write_design', { description: privateText })
   const scene = {
     style: privateText,
@@ -103,8 +107,23 @@ async function fixtureCli(channel) {
     props: ['red', 'green', 'blue'],
     prizes: ['a', 'b', 'c', 'd', 'e', 'f'],
   }
-  await call(child, 'generate_image', { name: 'art', prompt: 'sample' }, true)
-  if (editing) {
+  if (request.includes('EXACT_TEXT')) {
+    assert.equal(request, fs.readFileSync(join(__dirname, 'expected'), 'utf8'))
+    assert.match(guide, /ReactDOM/)
+    assert.doesNotMatch(guide, /2048|礼盒|禁止框架/)
+    if (editing) {
+      const prior = await call(child, 'read_page')
+      assert.doesNotMatch(prior, /data-forma-react/)
+      await call(child, 'edit_page', { edits: [{ find: 'Station1', replace: 'Station2' }] })
+    } else {
+      const html =
+        '<!doctype html><html><body><main></main><script>const h=React.createElement;ReactDOM.createRoot(document.querySelector("main")).render(h("b",null,localStorage.getItem("name")||"Station1"))</script></body></html>'
+      await call(child, 'write_page', { html: html.replace('Station1', 'test@example.org') })
+      assert.match(await call(child, 'check_page', {}, true), /邮箱/)
+      await call(child, 'write_page', { html })
+    }
+  } else if (editing) {
+    await call(child, 'generate_image', { name: 'art', prompt: 'sample' }, true)
     assert.match(guide, /只使用现有图片/)
     await call(child, 'generate_scene', scene, true)
     const page = await call(child, 'read_page')
@@ -113,6 +132,7 @@ async function fixtureCli(channel) {
     await call(child, 'edit_page', { edits: [{ find: 'v1', replace: 'v2' }] })
   } else {
     assert.match(guide, /separate-lids/)
+    await call(child, 'generate_image', { name: 'art', prompt: 'sample' }, true)
     await call(child, 'write_page', { html: 'invalid' }, true)
     await call(child, 'generate_scene', scene, true)
     await call(child, 'generate_scene', { ...scene, parts: 'separate-lids' })
@@ -157,13 +177,15 @@ async function fixture(t) {
   return root
 }
 
-test('remote team refuses uncompiled, invalid, over-limit and cancelled jobs before spawning', async (t) => {
+test('remote team refuses malformed, over-limit and cancelled jobs before spawning', async (t) => {
   const root = await fixture(t)
   const previous =
     '<!doctype html><html><body>PAGE<script>localStorage.getItem("history")</script></body></html>'
   for (const job of [
-    { ...build, prompt: '帮我做一个圣诞互动抽奖小游戏' },
-    { ...build, prompt: build.prompt + '；原始指令' },
+    ...[undefined, {}, '', ' \n', '\u0000', '\ud800', '中'.repeat(4001)].map((prompt) => ({
+      ...build,
+      prompt,
+    })),
     { ...build, recipient: 'toString' },
     { ...build, variant: 'B ' },
     { ...edit, previous: previous.replace('PAGE', '/Users/private/secret') },
@@ -173,6 +195,37 @@ test('remote team refuses uncompiled, invalid, over-limit and cancelled jobs bef
     await assert.rejects(generateDeskTeam(job, AbortSignal.timeout(1000)), denied)
   await assert.rejects(generateDeskTeam(build, AbortSignal.abort()), { name: 'AbortError' })
   await assert.rejects(access(join(root, 'requests')), { code: 'ENOENT' })
+})
+
+test('freeform team builds and edits preserve the exact request privately, without a product recipe', async (t) => {
+  const root = await fixture(t)
+  const steps = []
+  async function submit(prompt, previous) {
+    await writeFile(join(root, 'expected'), prompt)
+    return generateDeskTeam(
+      { prompt, previous, variant: 'A' },
+      AbortSignal.timeout(8500),
+      undefined,
+      (step) => steps.push(step),
+    ).catch(async (err) => {
+      const failure = await readFile(join(root, 'failure'), 'utf8').catch(() => null)
+      if (failure) assert.fail(failure)
+      throw err
+    })
+  }
+  const first = await submit(
+    '用 React 做一个观测站星轨记录工具 EXACT_TEXT\n保留字段名「星等」与 "月光"；Δ ≥ ３。',
+  )
+  assert.match(first, /<script data-forma-react>/)
+  const second = await submit('EXACT_TEXT\n在星等旁显示观测站编号，保留状态。', first)
+  assert.equal(second, first.replace('Station1', 'Station2'))
+  assert.doesNotMatch(JSON.stringify(steps), /EXACT_TEXT|星轨|星等|PRIVATE|Station1|Station2/)
+  for (const item of [
+    { type: 'tool_call', tool: 'external' },
+    { type: 'unknown_tool_call' },
+    { type: 'mcp_tool_call', server: 'other' },
+  ])
+    assert.throws(() => checkDeskTool({ item }, 'team'))
 })
 
 test('unexpected command events stop the CLI and do not expose commands or model text', async (t) => {

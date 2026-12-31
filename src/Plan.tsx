@@ -2,12 +2,13 @@ import { useId, useState } from 'react'
 import { ArrowRight, Check, ClipboardList } from 'lucide-react'
 import { classify } from './engine'
 import { labels } from './model'
+import { MAX_DESK_PROMPT } from './desk-protocol.mjs'
 import './plan.css'
 
 type Props = {
   prompt: string
   hasFile: boolean
-  local: boolean
+  mode: 'local' | 'guided' | 'freeform'
   confirm: (text: string) => void
   cancel: () => void
 }
@@ -51,7 +52,10 @@ function directions(prompt: string, local: boolean) {
 
 // These are editable starting points. Keep local plans specific to the engine's existing templates.
 const templates = {
-  fusion: ['在 4×4 棋盘用方向键或滑动合并数字，目标为 2048。', '合并正确计分，无效移动不新增方块，可撤销、重开并在刷新后继续。'],
+  fusion: [
+    '在 4×4 棋盘用方向键或滑动合并数字，目标为 2048。',
+    '合并正确计分，无效移动不新增方块，可撤销、重开并在刷新后继续。',
+  ],
   draw: ['展示奖品，点击转盘抽取礼物，记录结果。', '抽奖期间不可重复点击，重新打开仍能看到记录。'],
   travel: ['按天查看旅行日程和行李清单。', '切换日期后可添加行程，勾选后状态可见。'],
   focus: ['使用番茄钟切换专注和休息。', '开始、暂停、继续和重置时，剩余时间正确。'],
@@ -60,11 +64,13 @@ const templates = {
   budget: ['填写支出和分类，汇总已用金额和剩余预算。', '新增一笔支出后，金额和分类统计同步变化。'],
 }
 
-function outline(request: string, hasFile: boolean, local: boolean) {
+function outline(request: string, hasFile: boolean, mode: Props['mode']) {
   if (hasFile)
     return ['按上面的要求修改现有页面，保留无关功能和已有数据。', '修改结果可见，原来的主要操作仍可完成。']
+  if (mode === 'freeform')
+    return ['按上述需求实现核心功能和交互。', '能从入口走到结果，每次操作都有明确反馈，刷新后可恢复进度。']
   const kind = classify(request)
-  if (local && kind) return templates[kind]
+  if (mode === 'local' && kind) return templates[kind]
   if (/抽奖|转盘|刮刮/.test(request))
     return ['展示奖项和规则，点击抽奖后揭晓结果。', '抽奖中不能重复触发，结束后能看清奖品和下一步。']
   if (/活动管理后台/.test(request))
@@ -86,33 +92,35 @@ function outline(request: string, hasFile: boolean, local: boolean) {
   return ['围绕上述需求完成最主要的使用流程。', '能从入口走到结果，每次操作都有明确反馈。']
 }
 
-function buildPlan(prompt: string, direction: string, scene: string, hasFile: boolean, local: boolean) {
+function buildPlan(prompt: string, direction: string, scene: string, hasFile: boolean, mode: Props['mode']) {
   const request = [prompt, direction && `【方向】${direction}`, scene && `【使用场景】${scene}`]
     .filter(Boolean)
     .join('\n')
-  const [scope, test] = outline(direction || prompt, hasFile, local)
-  return [
+  const [scope, test] = outline(direction || prompt, hasFile, mode)
+  const text = [
     request,
     `【范围】${scope}`,
     `【交付物】${hasFile ? '可直接预览的更新版本。' : '适配手机和桌面的可交互网页。'}`,
     `【验收】${test}`,
     '【暂不做】未提出的功能扩展和第三方接入。',
   ].join('\n')
+  return mode === 'freeform' && text.length > MAX_DESK_PROMPT ? request : text
 }
 
-export function Plan({ prompt, hasFile, local, confirm, cancel }: Props) {
+export function Plan({ prompt, hasFile, mode, confirm, cancel }: Props) {
   const group = useId()
-  const clarify = !hasFile && shouldClarify(prompt)
-  const { question, choices, hint } = directions(prompt, local)
-  const [asking, setAsking] = useState(clarify)
+  const local = mode === 'local'
+  const clarify = mode !== 'freeform' && !hasFile && shouldClarify(prompt) ? directions(prompt, local) : null
+  const [ask, setAsking] = useState(true)
+  const asking = ask ? clarify : null
   const [choice, setChoice] = useState('')
   const [other, setOther] = useState('')
   const [scene, setScene] = useState('')
   const [edit, setEdit] = useState<{ original: string; text: string }>()
   const direction = choice === '其他' ? other.trim() : choice
-  const original = buildPlan(prompt.trim(), direction, scene.trim(), hasFile, local)
+  const original = buildPlan(prompt.trim(), direction, scene.trim(), hasFile, mode)
   const text = edit?.original === original ? edit.text : original
-  const tooLong = text.length > 4000
+  const tooLong = text.length > MAX_DESK_PROMPT
   const needsModel = local && !hasFile && !asking && !tooLong && !classify(text)
 
   return (
@@ -128,8 +136,8 @@ export function Plan({ prompt, hasFile, local, confirm, cancel }: Props) {
         {asking ? (
           <>
             <fieldset>
-              <legend>{question}</legend>
-              {[...choices, '其他'].map((item) => (
+              <legend>{asking.question}</legend>
+              {[...asking.choices, '其他'].map((item) => (
                 <label key={item} className="plan-option">
                   <input
                     type="radio"
@@ -156,7 +164,7 @@ export function Plan({ prompt, hasFile, local, confirm, cancel }: Props) {
               使用场景 <span>选填</span>
               <input
                 className="plan-input"
-                placeholder={hint}
+                placeholder={asking.hint}
                 value={scene}
                 maxLength={200}
                 onChange={(e) => setScene(e.target.value)}
@@ -185,11 +193,11 @@ export function Plan({ prompt, hasFile, local, confirm, cancel }: Props) {
               rows={10}
             />
             {tooLong ? (
-              <small role="alert">请再删减 {text.length - 4000} 个字符后确认。</small>
+              <small role="alert">请再删减 {text.length - MAX_DESK_PROMPT} 个字符后确认。</small>
             ) : (
               needsModel && (
                 <small role="status">
-                  本地模板支持旅行、看板、专注、记账、打卡和抽奖。其他类型请先切换到 Codex 或其他模型。
+                  本地模板支持{Object.values(labels).join('、')}。其他类型请先切换到 Codex 或其他模型。
                 </small>
               )
             )}

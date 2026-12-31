@@ -1,6 +1,6 @@
 import { isDeskBrief } from '../src/desk-brief.mjs'
 import { guestRemaining, reserveGuest } from './guest-quota.mjs'
-import { TEAM_JOB_MS, PART_BYTES } from '../src/desk-protocol.mjs'
+import { TEAM_JOB_MS, PART_BYTES, MAX_DESK_PROMPT, validDeskPrompt } from '../src/desk-protocol.mjs'
 import { MAX_HTML, pageIssue } from './html.mjs'
 
 const day = 86400000
@@ -15,7 +15,7 @@ const maxParts = Math.ceil(MAX_HTML / PART_BYTES)
 const validDigest = (value) => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
 const validIndex = (value) => Number.isInteger(value) && value >= 0 && value < maxParts
 const maxHtml = 65536
-const wireLimit = 6 * (maxHtml + 4000) + 1024
+const wireLimit = 6 * (maxHtml + MAX_DESK_PROMPT) + 1024
 const utf8 = new TextEncoder()
 const active = "phase IN ('queued','reading','writing','checking')"
 const claimed = "phase IN ('reading','writing','checking')"
@@ -534,15 +534,13 @@ async function handle(request, env) {
     if (previousDigest !== undefined && !validDigest(previousDigest)) fail(400, '旧版摘要无效。')
     if (
       Object.keys(body).some((k) => !fields.includes(k)) ||
-      typeof prompt !== 'string' ||
-      !prompt.trim() ||
-      !prompt.isWellFormed() ||
-      prompt.length > 4000 ||
+      !validDeskPrompt(prompt) ||
       !['A', 'B'].includes(variant)
     )
       fail(400, '请提交 1 到 4000 字的网页需求和方案编号。')
     if (!validPage(previous)) fail(413, '上一版网页最多 64 KiB。')
-    if (!isDeskBrief(prompt, !!(previousDigest || previous))) fail(400, '请选择支持的演示需求。')
+    if (!team && !isDeskBrief(prompt, !!previous))
+      fail(400, '单人模式仅支持预设需求。可切换至远程团队自由描述。')
     if (
       (previous || previousDigest) &&
       (!session ||

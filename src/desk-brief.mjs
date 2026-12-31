@@ -1,5 +1,5 @@
-// Only these product decisions can enter an unattended job. The browser
-// interprets wording. Both the queue and the desktop verify the same grammar.
+// Solo jobs use a closed vocabulary. Team jobs carry the original design
+// request and are validated by the shared desk protocol instead.
 import { fusionBrief, wantsFusion } from './fusion-brief.mjs'
 const pages = [
   [/抽奖|盲盒|扭蛋|转盘|礼盒|抽签|lottery/i, '互动抽奖，包含揭晓、再玩和中奖历史'],

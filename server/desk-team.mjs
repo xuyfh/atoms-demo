@@ -1,7 +1,6 @@
 import { buildPrompt } from '../src/buildPrompt.mjs'
-import { deskBrief, isDeskBrief } from '../src/desk-brief.mjs'
-import { fusionBrief } from '../src/fusion-brief.mjs'
-import { reactDelivery } from './standalone-react.mjs'
+import { validDeskPrompt } from '../src/desk-protocol.mjs'
+import { teamReact } from './standalone-react.mjs'
 import { codex } from './codex.mjs'
 import { generateImage, requestRaster } from './codex-image.mjs'
 import { MAX_HTML, pageIssue } from './html.mjs'
@@ -20,6 +19,11 @@ const handoffs = {
   bob: '已提交技术方案。',
   alex: '已提交页面并通过脚本语法检查，等待 Mike 复核。',
 }
+const duties = {
+  emma: '明确主要操作、边界情况和验收条件。',
+  bob: '规划界面状态和本地数据的保存方式。',
+  alex: '根据需求实现应用，核对操作反馈与刷新恢复。',
+}
 const pageActions = new Map([...actions.values()].map(([kind, title, detail]) => [title, { kind, detail }]))
 const imageNames = {
   background: '场景背景',
@@ -31,13 +35,13 @@ const imageNames = {
 
 // The team's IDs and timestamps belong to createTeam, never to the CLI. Do
 // not forward free-form messages, plan descriptions, tool arguments or logs.
-// The only project-specific prose here comes from the verified brief.
-function publicStep(step, prompt) {
+// Never duplicate the visitor's free text in the progress snapshot.
+function publicStep(step) {
   const { id, actor, kind, at, ended, status, title } = step
   const out = { id, actor, kind, at, ended, status }
-  const task = (actor) => ({ actor, title: roles[actor], description: prompt })
+  const task = (actor) => ({ actor, title: roles[actor], description: duties[actor] })
   if (kind === 'plan') return { ...out, title: '创建任务', tasks: step.tasks.map((t) => task(t.actor)) }
-  if (kind === 'delegate') return { ...out, title: roles[actor], detail: prompt }
+  if (kind === 'delegate') return { ...out, title: roles[actor], detail: duties[actor] }
   if (kind === 'message') {
     if (step.handoff) return { ...out, title: handoffs[actor], handoff: true }
     return
@@ -57,7 +61,7 @@ function publicStep(step, prompt) {
     return {
       ...out,
       title,
-      detail: '本次设计需求\n' + prompt + '\n\n页面布局、视觉方向与交互说明由工程师在本机编写。',
+      detail: '工程师在独立项目中编写页面布局、视觉方向与交互说明。',
     }
   const action = pageActions.get(title)
   if (action?.kind === kind) {
@@ -72,6 +76,15 @@ function publicStep(step, prompt) {
     return { ...out, title, detail: step.detail, illustration: step.illustration }
 }
 
+function disclosureIssue(html, images = collectImages(html)) {
+  const source = compactPage(html, images)
+  return /file:\/|\/(?:Users|home|private|var|tmp|etc|Volumes|Applications|opt)\/|[a-z]:\\|\.codex\b|-----BEGIN [A-Z ]*PRIVATE KEY-----|\bsk-[A-Za-z0-9_-]{20,}|\b(?:Bearer|Basic)\s+[\w.-]{12,}|\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b/i.test(
+    source,
+  )
+    ? '请删除本机路径、凭据或完整邮箱地址。仅用虚构昵称或空白字段作示例，然后重新检查。'
+    : undefined
+}
+
 function validatePage(html) {
   if (
     typeof html !== 'string' ||
@@ -82,13 +95,7 @@ function validatePage(html) {
   )
     throw Error()
   const images = collectImages(html)
-  const source = compactPage(html, images)
-  if (
-    /file:\/|\/(?:Users|home|private|var|tmp|etc|Volumes|Applications|opt)\/|[a-z]:\\|\.codex\b|-----BEGIN [A-Z ]*PRIVATE KEY-----|\bsk-[A-Za-z0-9_-]{20,}|\b(?:Bearer|Basic)\s+[\w.-]{12,}|\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b/i.test(
-      source,
-    )
-  )
-    throw Error()
+  if (disclosureIssue(html, images)) throw Error()
   return images.size
 }
 
@@ -111,19 +118,23 @@ export async function generateDeskTeam(
     stop.throwIfAborted()
     await onPhase('reading')
     if (
-      !isDeskBrief(prompt, previous !== '') ||
+      !validDeskPrompt(prompt) ||
+      typeof previous !== 'string' ||
       !['A', 'B'].includes(variant) ||
       (recipient !== undefined && (typeof recipient !== 'string' || !Object.hasOwn(roles, recipient)))
     )
       throw Error()
-    const fusion = prompt.split('；')[0] === fusionBrief || previous.includes('<script data-forma-react>')
-    const delivery = fusion ? await reactDelivery(previous) : undefined
+    const delivery = await teamReact(prompt, previous)
     if (delivery) previous = delivery.previous
     const reuse = previous !== '' && validatePage(previous) > 0
-    const lottery = prompt.split('；')[0] === deskBrief('抽奖', false)
-    const split = lottery && !/扭蛋机交互|旋转抽奖转盘/.test(prompt) && /圣诞节主题|分层礼盒/.test(prompt)
+    // A scene can use the layered image tool. It never replaces the brief.
+    const split =
+      !previous &&
+      /抽奖|盲盒|开盒|开礼盒/.test(prompt) &&
+      !/扭蛋|转盘|无需生图|不要生图/.test(prompt) &&
+      /圣诞|礼盒|盲盒|开盒/.test(prompt)
     const messages = [
-      { role: 'system', content: buildPrompt(variant, fusion) },
+      { role: 'system', content: buildPrompt(variant, !!delivery) },
       ...(previous ? [{ role: 'assistant', content: previous }] : []),
       { role: 'user', content: prompt },
     ]
@@ -133,14 +144,15 @@ export async function generateDeskTeam(
       stop,
       previous,
       (step) => {
-        const safe = publicStep(step, prompt)
+        const safe = publicStep(step)
         if (safe) onStep(safe)
       },
       {
         team: true,
+        react: !!delivery,
         recipient,
         renderImage,
-        desk: { art: fusion ? 'fusion' : reuse ? 'reuse' : split ? 'split' : 'auto' },
+        desk: { art: reuse ? 'reuse' : split ? 'split' : 'general', disclosureIssue },
       },
     )
     await onPhase('checking')

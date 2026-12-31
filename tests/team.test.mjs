@@ -26,7 +26,7 @@ const design = '计数使用整数表示。'
 const delivered = '已实现计数并检查脚本。'
 const reviewed = '已复核按钮和数据更新逻辑。'
 
-async function fixture(t, { previous, recipient, renderImage, signal, art } = {}) {
+async function fixture(t, { previous, recipient, renderImage, signal, art, react } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'forma-worker-'))
   let channel
   t.after(async () => {
@@ -47,7 +47,7 @@ async function fixture(t, { previous, recipient, renderImage, signal, art } = {}
     contract,
     !!previous,
     (html) => drafts.push(html),
-    { previous, renderImage, signal, art },
+    { previous, renderImage, signal, art, react },
   )
   channel = await openChannel(root, team.call)
   const send = (params) => forward(channel.path, params)
@@ -165,7 +165,7 @@ test('one public plan must have unique roles, the requested specialist and a fin
 })
 
 test('React teams must implement a component before sign-off and edits strip only the exact runtime', async (t) => {
-  const { call, deny, spawn } = await fixture(t, { art: 'fusion', renderImage: assert.fail })
+  const { call, deny, spawn } = await fixture(t, { art: 'general', react: true, renderImage: assert.fail })
   await call(mike, 'read_brief')
   await call(mike, 'create_plan', { tasks: [alexTask] })
   spawn([alex])

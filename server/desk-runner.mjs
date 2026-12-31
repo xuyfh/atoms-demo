@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { isDeskBrief } from '../src/desk-brief.mjs'
 import { generateDeskPage } from './desk-generate.mjs'
 import { MAX_HTML, pageIssue } from './html.mjs'
-import { TEAM_JOB_MS } from '../src/desk-protocol.mjs'
+import { TEAM_JOB_MS, validDeskPrompt } from '../src/desk-protocol.mjs'
 import { createDeskEvents } from './desk-events.mjs'
 import { openDeskPages } from './desk-pages.mjs'
 
@@ -39,7 +39,7 @@ function parseJob(job) {
       (recipient !== undefined && !members.has(recipient)) ||
       (previousDigest !== undefined &&
         (typeof previousDigest !== 'string' || !/^[0-9a-f]{64}$/.test(previousDigest))) ||
-      !isDeskBrief(prompt, !!previousDigest)
+      !validDeskPrompt(prompt)
     )
       throw Error('无效的团队任务。')
     return { id, prompt, variant, team: true, recipient, previousDigest }

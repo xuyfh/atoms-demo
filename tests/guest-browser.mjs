@@ -103,15 +103,18 @@ async function openBrowser() {
   page.on('pageerror', (err) => errors.push(err.message))
   return page
 }
-const pageSource = (increment) => `<!doctype  html >\r\n<html lang="zh-CN">
-<head><title>访客计数器</title></head><body>
-<button>加${increment}</button><output></output>
+const pageSource = (
+  increment,
+  { title = '访客计数器', label = '加' + increment, key = 'counter' } = {},
+) => `<!doctype  html >\r\n<html lang="zh-CN">
+<head><title>${title}</title></head><body>
+<button>${label}</button><output></output>
 <script>
 const count = document.querySelector('output')
-count.textContent = localStorage.getItem('counter') || '0'
+count.textContent = localStorage.getItem('${key}') || '0'
 document.querySelector('button').onclick = () => {
   count.textContent = String(Number(count.textContent) + ${increment})
-  localStorage.setItem('counter', count.textContent)
+  localStorage.setItem('${key}', count.textContent)
 }
 </script></body></html>`
 
@@ -263,8 +266,8 @@ try {
   const hash = (data) => createHash('sha256').update(data).digest('hex')
   // Split a Unicode character between parts. Whitespace and data URLs are
   // part of the digest, so an HTML roundtrip through DOM parsing would fail.
-  function teamPage(increment) {
-    const source = pageSource(increment).replace('<body>', '<body><img src="' + png + '"><!--')
+  function teamPage(increment, options) {
+    const source = pageSource(increment, options).replace('<body>', '<body><img src="' + png + '"><!--')
     const start = source.indexOf('<!--') + 4
     return (
       source.slice(0, start) +
@@ -275,8 +278,7 @@ try {
   }
   async function teamJob(text, previous, recipient) {
     await input.fill(text)
-    const prompt = deskBrief(text, !!previous)
-    await help.filter({ hasText: prompt }).waitFor()
+    const prompt = text.trim()
     const [submit] = await Promise.all([waitFor('submit'), button('发送需求').click()])
     assert.equal(submit.status(), 200)
     const { id } = await submit.json()
@@ -288,6 +290,7 @@ try {
       ...(recipient ? { recipient } : {}),
     }
     assert.deepEqual(submit.request().postDataJSON(), expected)
+    assert.equal(sqlite.prepare('SELECT prompt FROM desk_jobs WHERE id=?').get(id).prompt, prompt)
     const { job } = await host('poll')
     assert.deepEqual(job, { id, ...expected })
     await latest.locator('.team-turn[data-actor=mike]').first().waitFor()
@@ -310,7 +313,7 @@ try {
   }
   const a = teamPage(1),
     b = teamPage(2)
-  const firstId = await teamJob('做一个计数器，敏感原文不得上传', undefined, 'emma')
+  const firstId = await teamJob('做一个计数器，背景画成手绘水滴', undefined, 'emma')
   const events = createDeskEvents()
   const at = Date.now()
   const step = (id, actor, kind, title, extra = {}) => ({
@@ -409,23 +412,38 @@ try {
   assert.doesNotMatch(await settings.innerText(), /专属邀请/)
   assert.equal(await settings.locator('input[type=password]').count(), 0)
   await settings.getByRole('button', { name: '关闭' }).click()
-  const initial = await teamJob('计数器，手绘插画')
-  await deliver(initial, a, [events.snapshot().steps.find((s) => s.kind === 'image')])
+  // Neither request depends on the single-agent vocabulary. The public
+  // team must retain line breaks, full-width text and unrecognized details.
+  const swapRequest =
+    '  用 React 做一个社区衣物交换站「衣来衣往」，背景画成手绘衣架。\n点「收到一件」就多一件衣物，显示累计件数。  '
+  const swapRevision = '把「收到一件」换成「收到一包」，每包折算成２件衣物。\n之前收到的衣物仍算在内。'
+  const swapPage = (n, label) => teamPage(n, { title: '衣来衣往', key: 'garments', label })
+  const swapFirst = swapPage(1, '收到一件')
+  const swapSecond = swapPage(2, '收到一包')
+  const initial = await teamJob(swapRequest)
+  const artStep = events.snapshot().steps.find((s) => s.kind === 'image')
+  await deliver(initial, swapFirst, [
+    { ...artStep, title: '生成衣架插画', image: { ...artStep.image, name: '衣架插画' } },
+  ])
   await help.filter({ hasText: '剩余 5 次' }).waitFor()
-  assert.equal(await latest.locator('img[alt="计数器背景"]').first().getAttribute('src'), png)
+  assert.equal(await latest.locator('img[alt="衣架插画"]').first().getAttribute('src'), png)
+  await frame.getByRole('button', { name: '收到一件' }).click()
+  await counter(1).waitFor()
   await page.reload()
   await remoteTeam.waitFor()
   await help.filter({ hasText: '剩余 5 次' }).waitFor()
-  const revision = await teamJob('按钮改为加二', a)
-  await deliver(revision, b, [step('revision', 'alex', 'write', '修改计数器')])
+  const revision = await teamJob(swapRevision, swapFirst)
+  await deliver(revision, swapSecond, [step('revision', 'alex', 'write', '按包登记衣物')])
   await help.filter({ hasText: '剩余 4 次' }).waitFor()
-  await frame.getByRole('button', { name: '加2' }).waitFor()
+  await counter(1).waitFor()
+  await frame.getByRole('button', { name: '收到一包' }).click()
+  await counter(3).waitFor()
   assert.equal(
     received.slice(beforePublic).some((r) => r.path.endsWith('/redeem')),
     false,
   )
   assert.equal((await host('poll')).stats.remaining, stats.remaining - 2)
-  console.log('PASS · 公开访客免邀请、首屏默认远程团队、生图、刷新后保留余额及迭代')
+  console.log('PASS · 公开访客免邀请、团队原文新建与迭代、生图、刷新后保留余额及作品数据')
 
   // Other visitors exhaust the shared daily budget while this tab is open.
   const spend = sqlite.prepare('INSERT INTO guest_generations VALUES(?, ?, NULL, ?, 0)')

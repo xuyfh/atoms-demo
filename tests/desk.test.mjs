@@ -299,7 +299,8 @@ test('public access is opt-in, signed and limited to a fixed seven days, includi
   await visitor('submit', team, 403)
   await client({ cookie: first.cookie.replace(/\..+$/, '.' + '1'.repeat(64)) })('submit', team, 403)
   await browser('submit', { ...team, trial: true }, 400)
-  await browser('submit', { ...team, prompt: 'do something else' }, 400)
+  for (const prompt of [null, ' \n', 'invalid\0', 'bad\ud800', '过'.repeat(4001)])
+    await browser('submit', { ...team, prompt }, 400)
   await admin('pause')
   assert.equal((await browser('status')).online, false)
   await browser('submit', team, 503)
@@ -321,10 +322,14 @@ test('anonymous team builds deliver art and allow only the same browser to itera
   const { cookie } = await visitor('status')
   const a = client({ cookie })
   const b = client({ cookie: (await visitor('status')).cookie })
-  const request = { ...team, prompt: deskBrief('圣诞抽奖，三个礼盒', false) }
+  const request = {
+    ...team,
+    prompt: '为远足社设计星空观测窗口\n保留＃３号观测点和 12.8° 阈值'.padEnd(4000, '星'),
+  }
   const { id, remaining } = await a('submit', request)
   assert.equal(remaining, 5)
   assert.deepEqual((await admin('poll')).job, { ...request, id })
+  assert.equal(sqlite.prepare('SELECT prompt FROM desk_jobs WHERE id=?').get(id).prompt, null)
   const steps = [{ actor: 'alex', kind: 'image', title: '生成图片', status: 'done' }]
   const digest = sha(html)
   await admin('progress', { id, phase: 'writing', steps })
@@ -336,7 +341,7 @@ test('anonymous team builds deliver art and allow only the same browser to itera
   await b('read', { id }, 403)
   await b('part', { id, index: 0 }, 403)
   await a('ack', { id })
-  const edit = { ...team, previousDigest: digest, prompt: update.prompt }
+  const edit = { ...team, previousDigest: digest, prompt: '把月光最弱的区间画成点线，便于黑白打印。' }
   await b('submit', edit, 409)
   await a('submit', { ...edit, previousDigest: sha(html + ' ') }, 409)
   advance(11000)

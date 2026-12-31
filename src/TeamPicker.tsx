@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefO
 import { AtSign, CornerDownLeft, PlayCircle, UsersRound, X } from 'lucide-react'
 import { MemberFace } from './TeamFaces'
 import { members, teamUsage, type Actor } from './team'
+import { MAX_DESK_PROMPT } from './desk-protocol.mjs'
 import './team-picker.css'
 
 export type TeamControls = {
@@ -201,7 +202,7 @@ export function TeamPicker({ controls, field, input, update, submit, busy, queue
           ref={field}
           aria-label="应用需求"
           rows={2}
-          maxLength={4000}
+          maxLength={MAX_DESK_PROMPT}
           value={input}
           disabled={busy && !queueing}
           placeholder={placeholder}

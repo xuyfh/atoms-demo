@@ -39,6 +39,9 @@ export const noAgents = ['--disable', 'multi_agent', '--disable', 'multi_agent_v
 export function checkDeskTool({ item }, mode) {
   if (!item) return
   switch (item.type) {
+    case 'tool_call':
+      if (mode !== 'solo' && ['exec', 'wait'].includes(item.tool)) return
+      break
     case 'mcp_tool_call':
       if (mode === 'team' && item.server === 'forma') return
       break
@@ -57,6 +60,7 @@ export function checkDeskTool({ item }, mode) {
     case 'browser_use':
       break
     default:
+      if (typeof item.type === 'string' && item.type.endsWith('_tool_call')) break
       return
   }
   throw Error('执行工具超出本次任务范围。')

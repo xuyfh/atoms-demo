@@ -33,6 +33,19 @@ export function reactScript() {
   ))
 }
 
+// The runtime is independent of the product, artwork and game mechanics.
+// During an edit keep using the packaged version even if React isn't named again.
+export async function teamReact(prompt, previous = '') {
+  if (previous.includes('<script data-forma-react>')) {
+    const delivery = await reactDelivery(previous)
+    if (delivery.previous === previous) throw Error('无法匹配原版 React 运行库。')
+    return delivery
+  }
+  const text = prompt.normalize('NFKC')
+  if (/(?:不用|不使用|不要用|禁止使用|不要使用|without|no)\s*react\b/i.test(text)) return
+  if (/\breact(?:\.?js|\d+)?\b/i.test(text)) return reactDelivery(previous)
+}
+
 // Revisions only send authored code to the team. Strip exactly the trusted
 // bundle from a prior delivery, never a script identified by its tag alone.
 export async function reactDelivery(previous = '') {
@@ -40,7 +53,7 @@ export async function reactDelivery(previous = '') {
   return {
     previous: previous.replace(script, ''),
     finish(html) {
-      if (reactIssue(html)) throw Error('缺少 React 游戏入口。')
+      if (reactIssue(html)) throw Error('缺少 React 应用入口。')
       return html.replace(/<script\b/i, (tag) => script + tag)
     },
   }
@@ -53,7 +66,7 @@ export function reactIssue(html) {
     !/\bReactDOM\s*\.\s*createRoot\s*\(/.test(code) ||
     !/\bReact\s*\.\s*createElement\b/.test(code)
   )
-    return '请直接使用 React.createElement 和 ReactDOM.createRoot(...) 渲染游戏。交付系统会自动插入运行库，请勿自行引入。'
+    return '请直接使用 React.createElement 和 ReactDOM.createRoot(...) 渲染应用。交付系统会自动插入运行库，请勿自行引入。'
 }
 
 // Keep the playable export self-contained without charging the studio's first load for React twice.

@@ -1,5 +1,5 @@
 import { deskBrief } from './desk-brief.mjs'
-import { PART_BYTES, TEAM_JOB_MS } from './desk-protocol.mjs'
+import { MAX_DESK_PROMPT, PART_BYTES, TEAM_JOB_MS, validDeskPrompt } from './desk-protocol.mjs'
 import { digest } from './digest'
 import { MAX_HTML } from './limits.mjs'
 import { imageFormat } from './inline-image.mjs'
@@ -36,9 +36,11 @@ export function deskRequest(
     return { error: '验收邀请仅支持团队任务，请新建项目或打开团队生成的版本。' }
   if (team && !guest.team) return { error: '当前主机未启用团队模式，请稍后重连。' }
   if (previous && team !== !!previous.deskTeam) return { error: '上一版的生成模式已更改，请刷新后重试。' }
+  if (team && !validDeskPrompt(text))
+    return { error: '请输入 1 到 ' + MAX_DESK_PROMPT + ' 字的应用需求，并移除无效字符。' }
   try {
     return {
-      prompt: deskBrief(text, !!previous),
+      prompt: team ? text.trim() : deskBrief(text, !!previous),
       previous: previous?.html,
       ...(team ? { team: true, recipient } : {}),
     }

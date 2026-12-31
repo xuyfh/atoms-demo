@@ -43,6 +43,7 @@ import { TeamMenu, TeamPicker, TeamStrip, type TeamControls } from './TeamPicker
 import { isActor, members, type Actor } from './team'
 import { Plan, shouldClarify } from './Plan'
 import { deskRequest, deskTeamUsage, type GuestAccess } from './desk-client'
+import { MAX_DESK_PROMPT } from './desk-protocol.mjs'
 import type { DesignMode, DesignTarget } from './design'
 import {
   current,
@@ -330,7 +331,7 @@ export function Chat({
   const remaining = guest?.remaining
   const exhausted = remaining === 0
   const request =
-    guest && !busy && !exhausted && input.trim()
+    guest && !exhausted && input.trim()
       ? deskRequest(input.trim(), file, guest, team, recipient)
       : undefined
   const teamLock = guest?.trial
@@ -338,7 +339,7 @@ export function Chat({
     : guest && file?.desk
       ? '继续修改会沿用原来的模式。新建项目可切换模式。'
       : undefined
-  const oneVariant = !!guest && team
+  const remoteTeam = !!guest && team
   const theme = design === 'theme' && !!file
   const landing = home && !brief
   const ready = available && (mode === 'codex' || !!guest?.team)
@@ -357,6 +358,17 @@ export function Chat({
     },
   }
   const queueing = busy && controls.team
+  function placeholder() {
+    if (queueing) return '按 Return 将消息加入队列'
+    if (remoteTeam)
+      return file ? '直接描述要修改的功能、交互或外观…' : '描述你想做的应用和使用流程，输入 @ 指定成员…'
+    if (guest) return file ? '试试修改颜色、数量或玩法…' : '试试圣诞互动抽奖、计数器或项目看板…'
+    if (target) return '描述对所选元素的修改…'
+    if (planning) return '描述想法，先确认计划再构建…'
+    if (controls.team) return '让智能体团队实现你的想法，输入 @ 指定成员…'
+    if (file) return '让智能体实现你的想法…'
+    return mode === 'local' ? '描述你的想法，或从下方的本地示例开始…' : '输入想法，描述希望用户能做的事…'
+  }
   const usage = guest
     ? guest.public
       ? '免登录 · 无需密钥'
@@ -374,12 +386,12 @@ export function Chat({
     box.current?.focus()
   }
   async function attach(file: File) {
-    if (file.size > 16000) return warn('请选用不超过 4000 字的文本。')
+    if (file.size > MAX_DESK_PROMPT * 4) return warn('请选用不超过 ' + MAX_DESK_PROMPT + ' 字的文本。')
     try {
       const text = await file.text()
       if (text.includes('\0') || text.includes('�')) return warn('请使用 UTF-8 编码的纯文本。')
       const next = [draftRef.current, text].filter(Boolean).join('\n')
-      if (next.length > 4000) return warn('合并后超过 4000 字，请精简后重试。')
+      if (next.length > MAX_DESK_PROMPT) return warn('合并后超过 ' + MAX_DESK_PROMPT + ' 字，请精简后重试。')
       fill(next)
     } catch {
       warn('读取附件失败，请换一个文本文件。')
@@ -388,13 +400,14 @@ export function Chat({
   function submit() {
     if (!input.trim() || brief || exhausted) return
     if (busy) {
+      if (request && 'error' in request) return warn(request.error)
       if (queueing) enqueue(input.trim())
       return
     }
     if (theme) closeThemes()
     const text =
       target && !guest ? input.trim() + '\n目标元素（仅供定位）' + JSON.stringify(target) : input.trim()
-    if (text.length > 4000) return warn('选择的元素也会占用字数，请缩短需求。')
+    if (text.length > MAX_DESK_PROMPT) return warn('选择的元素也会占用字数，请缩短需求。')
     if (planning || (!guest && !file && shouldClarify(text))) {
       clear()
       setBrief(text)
@@ -646,7 +659,7 @@ export function Chat({
               <Plan
                 key={brief}
                 prompt={brief}
-                local={mode === 'local'}
+                mode={remoteTeam ? 'freeform' : mode === 'local' ? 'local' : 'guided'}
                 hasFile={!!file}
                 cancel={() => {
                   setBrief('')
@@ -783,7 +796,7 @@ export function Chat({
                           title={text}
                           disabled={busy}
                           onClick={() => {
-                            if (input.length + text.length + Number(!!input) > 4000)
+                            if (input.length + text.length + Number(!!input) > MAX_DESK_PROMPT)
                               return warn('请先清空当前输入再取回。')
                             fill([input, text].filter(Boolean).join('\n'))
                             dequeue(i, group === 0)
@@ -838,25 +851,7 @@ export function Chat({
                     change(text)
                   }}
                   submit={submit}
-                  placeholder={
-                    queueing
-                      ? '按 Return 将消息加入队列'
-                      : guest
-                        ? file
-                          ? '试试修改颜色、数量或玩法…'
-                          : '试试圣诞互动抽奖、计数器或项目看板…'
-                        : target
-                          ? '描述对所选元素的修改…'
-                          : planning
-                            ? '描述想法，先确认计划再构建…'
-                            : controls.team
-                              ? '让智能体团队实现你的想法，输入 @ 指定成员…'
-                              : file
-                                ? '让智能体实现你的想法…'
-                                : mode === 'local'
-                                  ? '描述你的想法，或从下方的本地示例开始…'
-                                  : '输入想法，描述希望用户能做的事…'
-                  }
+                  placeholder={placeholder()}
                 />
                 <div className="actions">
                   <input
@@ -877,7 +872,7 @@ export function Chat({
                       <Paperclip />
                       导入文本附件
                     </button>
-                    <button disabled={oneVariant} onClick={toggle}>
+                    <button disabled={remoteTeam} onClick={toggle}>
                       <Columns2 />
                       双方案{dual && <Check />}
                     </button>
@@ -914,8 +909,8 @@ export function Chat({
                   </Menu>
                   <button
                     className="dual"
-                    disabled={busy || oneVariant}
-                    title={oneVariant ? '远程团队每次生成一个方案' : '一次生成两种设计，可并排对比'}
+                    disabled={busy || remoteTeam}
+                    title={remoteTeam ? '远程团队每次生成一个方案' : '一次生成两种设计，可并排对比'}
                     aria-pressed={dual}
                     onClick={toggle}
                   >
@@ -954,12 +949,15 @@ export function Chat({
             !problem &&
             ('error' in request ? (
               <strong className="desk-unsupported">{request.error}</strong>
-            ) : (
+            ) : !request.team ? (
               <strong>将交给 Codex 的任务为「{request.prompt}」</strong>
-            ))}
+            ) : null)}
           <span>
             {controls.team
-              ? '仅向主理人的 Mac 与 Codex 提交支持的任务参数，迭代由主机读取原版。' + deskTeamUsage
+              ? '主理人的 Mac 与 Codex 会收到' +
+                (brief ? '确认后的计划' : '需求原文') +
+                '，生成可离线运行的单页应用。' +
+                deskTeamUsage
               : '演示会将支持的任务类型、参数和本次上版网页发送到主理人的 Mac 与 Codex。'}
             <b>请勿输入敏感信息。</b>
           </span>
@@ -994,7 +992,10 @@ export function Chat({
         <div className="examples">
           {guest
             ? [labels.fusion, '圣诞互动抽奖小游戏', '计数器', '项目看板'].map((idea) => (
-                <button key={idea} onClick={() => fill(idea === labels.fusion ? ideas.fusion : '做一个' + idea)}>
+                <button
+                  key={idea}
+                  onClick={() => fill(idea === labels.fusion ? ideas.fusion : '做一个' + idea)}
+                >
                   {idea}
                 </button>
               ))
