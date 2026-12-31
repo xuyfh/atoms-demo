@@ -1,5 +1,7 @@
 import { buildPrompt } from '../src/buildPrompt.mjs'
 import { deskBrief, isDeskBrief } from '../src/desk-brief.mjs'
+import { fusionBrief } from '../src/fusion-brief.mjs'
+import { reactDelivery } from './standalone-react.mjs'
 import { codex } from './codex.mjs'
 import { generateImage, requestRaster } from './codex-image.mjs'
 import { MAX_HTML, pageIssue } from './html.mjs'
@@ -114,11 +116,14 @@ export async function generateDeskTeam(
       (recipient !== undefined && (typeof recipient !== 'string' || !Object.hasOwn(roles, recipient)))
     )
       throw Error()
+    const fusion = prompt.split('；')[0] === fusionBrief || previous.includes('<script data-forma-react>')
+    const delivery = fusion ? await reactDelivery(previous) : undefined
+    if (delivery) previous = delivery.previous
     const reuse = previous !== '' && validatePage(previous) > 0
     const lottery = prompt.split('；')[0] === deskBrief('抽奖', false)
     const split = lottery && !/扭蛋机交互|旋转抽奖转盘/.test(prompt) && /圣诞节主题|分层礼盒/.test(prompt)
     const messages = [
-      { role: 'system', content: buildPrompt(variant) },
+      { role: 'system', content: buildPrompt(variant, fusion) },
       ...(previous ? [{ role: 'assistant', content: previous }] : []),
       { role: 'user', content: prompt },
     ]
@@ -131,14 +136,19 @@ export async function generateDeskTeam(
         const safe = publicStep(step, prompt)
         if (safe) onStep(safe)
       },
-      { team: true, recipient, renderImage, desk: { art: reuse ? 'reuse' : split ? 'split' : 'auto' } },
+      {
+        team: true,
+        recipient,
+        renderImage,
+        desk: { art: fusion ? 'fusion' : reuse ? 'reuse' : split ? 'split' : 'auto' },
+      },
     )
     await onPhase('checking')
     stop.throwIfAborted()
     const html = output.trim()
     validatePage(html)
     if (html === previous) throw Error()
-    return html
+    return delivery ? delivery.finish(html) : html
   } catch {
     if (signal?.aborted) throw new DOMException('生成已取消。', 'AbortError')
     throw Error('未能完成团队生成。')

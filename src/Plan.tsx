@@ -51,6 +51,7 @@ function directions(prompt: string, local: boolean) {
 
 // These are editable starting points. Keep local plans specific to the engine's existing templates.
 const templates = {
+  fusion: ['在 4×4 棋盘用方向键或滑动合并数字，目标为 2048。', '合并正确计分，无效移动不新增方块，可撤销、重开并在刷新后继续。'],
   draw: ['展示奖品，点击转盘抽取礼物，记录结果。', '抽奖期间不可重复点击，重新打开仍能看到记录。'],
   travel: ['按天查看旅行日程和行李清单。', '切换日期后可添加行程，勾选后状态可见。'],
   focus: ['使用番茄钟切换专注和休息。', '开始、暂停、继续和重置时，剩余时间正确。'],

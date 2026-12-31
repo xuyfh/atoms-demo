@@ -1,5 +1,6 @@
 import { pageIssue, MAX_HTML, PAGE_LIMIT_LABEL } from './html.mjs'
 import { buildPrompt } from '../src/buildPrompt.mjs'
+import { wantsFusion } from '../src/fusion-brief.mjs'
 
 // A JSON-escaped control byte may take six bytes on the wire. Validate the decoded HTML separately.
 const MAX_REQUEST = MAX_HTML * 6 + 64 * 1024
@@ -149,7 +150,8 @@ function unwrap(text) {
 
 async function generate(config, { prompt, previous, variant, team, recipient }, signal, emit, draft) {
   const model = variant === 'B' ? config.alternate : config.primary
-  const messages = [{ role: 'system', content: buildPrompt(variant) }]
+  const fusion = team && (previous ? previous.includes('<script data-forma-react>') : wantsFusion(prompt))
+  const messages = [{ role: 'system', content: buildPrompt(variant, fusion) }]
   if (previous) messages.push({ role: 'user', content: '待编辑旧版网页：\n' + previous })
   messages.push({ role: 'user', content: prompt })
 
@@ -157,7 +159,12 @@ async function generate(config, { prompt, previous, variant, team, recipient }, 
     signal.throwIfAborted()
     const html = unwrap(
       config.cli
-        ? await config.cli(messages, signal, previous, emit, { team, recipient, ...(draft ? { draft } : {}) })
+        ? await config.cli(messages, signal, previous, emit, {
+            team,
+            recipient,
+            ...(fusion ? { fusion } : {}),
+            ...(draft ? { draft } : {}),
+          })
         : await complete(config, model, messages, signal),
     )
     signal.throwIfAborted()

@@ -993,8 +993,8 @@ export function Chat({
       {landing && (
         <div className="examples">
           {guest
-            ? ['圣诞互动抽奖小游戏', '计数器', '项目看板'].map((idea) => (
-                <button key={idea} onClick={() => fill('做一个' + idea)}>
+            ? [labels.fusion, '圣诞互动抽奖小游戏', '计数器', '项目看板'].map((idea) => (
+                <button key={idea} onClick={() => fill(idea === labels.fusion ? ideas.fusion : '做一个' + idea)}>
                   {idea}
                 </button>
               ))

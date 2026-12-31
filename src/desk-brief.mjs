@@ -1,5 +1,6 @@
 // Only these product decisions can enter an unattended job. The browser
 // interprets wording. Both the queue and the desktop verify the same grammar.
+import { fusionBrief, wantsFusion } from './fusion-brief.mjs'
 const pages = [
   [/抽奖|盲盒|扭蛋|转盘|礼盒|抽签|lottery/i, '互动抽奖，包含揭晓、再玩和中奖历史'],
   [/计数|计次|累加|加一|加二|counter/i, '计数器，保存数值并支持重置'],
@@ -99,7 +100,7 @@ const bounded = [
   [/([0-9]+|[零一二两三四五六七八九十]+)\s*次(?:机会|抽奖)/, '抽奖次数', 50],
   [/(?:预算|限额)\D{0,4}([0-9]+)/, '预算', 999999],
 ]
-const pageNames = new Set(pages.map(([, name]) => name))
+const pageNames = new Set([fusionBrief, ...pages.map(([, name]) => name)])
 const edits = new Set(options.map(([, name]) => name))
 const separator = '；'
 const update = '修改本次演示的上一版网页'
@@ -121,11 +122,18 @@ export function isDeskBrief(value, editing) {
 
 export function deskBrief(input, editing) {
   const text = input.normalize('NFKC').trim().slice(0, 4000)
-  const page = editing ? update : pages.find(([match]) => match.test(text))?.[1]
+  const page = editing
+    ? update
+    : wantsFusion(text)
+      ? fusionBrief
+      : pages.find(([match]) => match.test(text))?.[1]
   if (!page)
-    throw Error('演示支持计数器、任务看板、圣诞抽奖、阅读记录、记账、旅行、番茄钟等应用。请指定应用类型。')
+    throw Error(
+      '演示支持 2048 数字合并、计数器、任务看板、圣诞抽奖、阅读记录、记账、旅行、番茄钟等应用。请指定应用类型。',
+    )
   const features = []
-  for (const [match, name, max] of bounded) {
+  // In a puzzle, “React + 2048” and “2 + 2” are not counter increments.
+  for (const [match, name, max] of page === fusionBrief ? [] : bounded) {
     const found = match.exec(text)?.[1]
     if (!found) continue
     const number = quantity(found)

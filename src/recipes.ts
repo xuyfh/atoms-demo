@@ -6,7 +6,7 @@ import { tracker } from './recipes/tracker'
 import { runtime, style } from './recipes/shared'
 import type { Kind, Options } from './model'
 
-type Recipe = Exclude<Kind, 'travel'>
+type Recipe = Exclude<Kind, 'travel' | 'fusion'>
 
 function minutes(prompt: string, type: 'focus' | 'rest') {
   const pattern =

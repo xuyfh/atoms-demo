@@ -7,6 +7,7 @@ import { actions, callPage, result, valid } from './page-actions.mjs'
 import { imageDeadlineMs, teamTools } from './team-channel.mjs'
 import { collectImages, illustration, illustrationGuide, illustrationTitle } from './page-art.mjs'
 import { sceneGuide, artDirection, sceneJobs, compositionGuide, pairGuide } from './scene.mjs'
+import { reactIssue } from './standalone-react.mjs'
 
 const names = { mike: 'Mike', emma: 'Emma', bob: 'Bob', alex: 'Alex' }
 const interaction =
@@ -32,6 +33,8 @@ const reuseGuide =
   '任务是修改已交付的作品。只使用现有图片，无需生图。务必先 read_page 查看源码，用 edit_page 精确修改并保留全部原图占位符、存储键、数据格式与原有记录。新增道具时若超出图集格数，重复使用已有格的索引，以独立色相区分，保持盒身与盒盖配对。数量变化要同步调整布局、动效、焦点和点击操作。庆祝粒子效果可在揭晓时喷出彩带，兼顾减少动态效果设置。窄屏可分行排布，确保所有道具和阴影完整可见。'
 
 function sceneInstructions(art) {
+  if (art === 'fusion')
+    return '这是原创 React 数字合并游戏，目标 2048。用 CSS 绘制棋盘，不调用图片工具。交付系统会自动内嵌 React 和 ReactDOM.createRoot，全局变量已由系统提供。'
   return art === 'reuse' ? reuseGuide : art === 'split' ? splitGuide : sceneGuide
 }
 
@@ -187,8 +190,8 @@ export function createTeam(
               interaction,
               !renderImage
                 ? illustrationGuide
-                : art === 'reuse'
-                  ? reuseGuide
+                : art === 'reuse' || art === 'fusion'
+                  ? sceneInstructions(art)
                   : sceneInstructions(art) + '\n' + artDirection,
               '在开始编写页面前，请先调用 write_design，用简短中文向用户说明具体布局、原创图形、操作反馈和验收要点，保存在 DESIGN.md。不要包含代码或个人信息。设计说明工具若失败仍可继续开发。',
               '下列交付要求只约束写入的 HTML 文件：',
@@ -334,7 +337,7 @@ export function createTeam(
   }
   async function draw(role, name, args) {
     if (role !== 'alex' || !renderImage) return refuse('仅限已领任务的 Alex 在本机团队中生成图片。')
-    if (art === 'reuse') return refuse(reuseGuide)
+    if (art === 'reuse' || art === 'fusion') return refuse(sceneInstructions(art))
     const scene = name === 'generate_scene'
     if (art === 'split' && (!scene || args.parts !== 'separate-lids')) return refuse(splitGuide)
     if (imagePending || sceneRequested || requests >= 2 || (scene && requests > 0))
@@ -382,6 +385,13 @@ export function createTeam(
         },
         images,
       )
+      if (name === 'check_page' && verified && art === 'fusion') {
+        const issue = reactIssue(verified)
+        if (issue) {
+          verified = undefined
+          out = refuse(issue)
+        }
+      }
     } catch {
       out = refuse('暂时无法读取或写入项目文件。')
     }

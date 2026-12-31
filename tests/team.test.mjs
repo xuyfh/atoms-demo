@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { createTeam } from '../server/team.mjs'
+import { reactDelivery } from '../server/standalone-react.mjs'
+import { pageIssue } from '../server/html.mjs'
 import { forward, openChannel } from '../server/team-channel.mjs'
 import { pairPlacement } from '../server/scene.mjs'
 import { artRequest, generateImage } from '../server/codex-image.mjs'
@@ -24,7 +26,7 @@ const design = '计数使用整数表示。'
 const delivered = '已实现计数并检查脚本。'
 const reviewed = '已复核按钮和数据更新逻辑。'
 
-async function fixture(t, { previous, recipient, renderImage, signal } = {}) {
+async function fixture(t, { previous, recipient, renderImage, signal, art } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'forma-worker-'))
   let channel
   t.after(async () => {
@@ -45,7 +47,7 @@ async function fixture(t, { previous, recipient, renderImage, signal } = {}) {
     contract,
     !!previous,
     (html) => drafts.push(html),
-    { previous, renderImage, signal },
+    { previous, renderImage, signal, art },
   )
   channel = await openChannel(root, team.call)
   const send = (params) => forward(channel.path, params)
@@ -160,6 +162,30 @@ test('one public plan must have unique roles, the requested specialist and a fin
   assert.ok(handoff.includes(design))
   assert.doesNotMatch(handoff, /Emma|undefined/)
   assert.doesNotMatch(JSON.stringify(steps), /PRIVATE/)
+})
+
+test('React teams must implement a component before sign-off and edits strip only the exact runtime', async (t) => {
+  const { call, deny, spawn } = await fixture(t, { art: 'fusion', renderImage: assert.fail })
+  await call(mike, 'read_brief')
+  await call(mike, 'create_plan', { tasks: [alexTask] })
+  spawn([alex])
+  assert.match(await call(alex, 'take_task', { role: 'alex' }), /ReactDOM/)
+  await call(alex, 'write_page', { html: page })
+  assert.match(await deny(alex, 'check_page'), /ReactDOM/)
+  await deny(alex, 'submit_work', { summary: delivered })
+  const html = page.replace(
+    '</script>',
+    ";ReactDOM.createRoot(document.body).render(React.createElement('p',null,2048))</script>",
+  )
+  await call(alex, 'write_page', { html })
+  await call(alex, 'check_page')
+  await call(alex, 'submit_work', { summary: delivered })
+  const full = (await reactDelivery()).finish(html)
+  assert.equal(pageIssue(full), undefined)
+  assert.equal((await reactDelivery(full)).previous, html)
+  assert.equal((await reactDelivery(full)).finish(html), full)
+  const altered = full.replace('data-forma-react>', 'data-forma-react>/*changed*/')
+  assert.equal((await reactDelivery(altered)).previous, altered)
 })
 
 test('a direct assignment works with no design file, and @Mike remains the reviewer', async (t) => {

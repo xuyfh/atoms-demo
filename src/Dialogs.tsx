@@ -235,7 +235,7 @@ export function Settings({
 }) {
   const [s, set] = useState(service)
   const modes: { id: Mode; label: string; icon: ReactNode; sub: string }[] = [
-    { id: 'local', label: '本地引擎', icon: <Laptop />, sub: '离线规则生成 · 六类应用与样式调整' },
+    { id: 'local', label: '本地引擎', icon: <Laptop />, sub: '离线规则生成 · 七类应用与样式调整' },
     ...(codex
       ? [
           {

@@ -1,5 +1,5 @@
 import type { Actor } from './team'
-export const kinds = ['travel', 'board', 'focus', 'budget', 'tracker', 'draw'] as const
+export const kinds = ['travel', 'board', 'focus', 'budget', 'tracker', 'draw', 'fusion'] as const
 export type Kind = (typeof kinds)[number]
 export type Variant = 'A' | 'B'
 export type Mode = 'local' | 'cloud' | 'direct' | 'codex'
@@ -137,6 +137,7 @@ export function blank(): Project {
 }
 
 export const ideas: Record<Kind, string> = {
+  fusion: '请用 React 从零实现一个可玩的 2048 数字合并游戏，4×4 棋盘，方向键和滑动操作，记录分数、最高分，支持撤销和重新开始。',
   draw: '做一个节日礼物抽奖转盘，支持每日签到和查看礼物记录。',
   travel: '设计一个富士山三日游行程助手，带插画封面，能按天查看、添加行程和打卡。',
   board: '做一个项目任务看板，支持设置优先级、筛选和移动任务。',
@@ -145,6 +146,7 @@ export const ideas: Record<Kind, string> = {
   tracker: '生成一个习惯打卡应用，记录每日阅读、运动和喝水。',
 }
 export const labels: Record<Kind, string> = {
+  fusion: '2048 数字合并',
   draw: '节日抽奖',
   travel: '旅行手帐',
   board: '任务看板',

@@ -26,8 +26,9 @@ import {
 } from './model'
 import { travel } from './travel'
 import { recipe } from './recipes'
+import { wantsFusion } from './fusion-brief.mjs'
 
-const vocabulary: Record<Kind, string> = {
+const vocabulary: Record<Exclude<Kind, 'fusion'>, string> = {
   draw: '抽奖 转盘 幸运转盘 礼物抽奖 抽奖游戏 抽奖转盘 幸运抽奖 raffle spin lottery',
   travel: '富士山 旅行 旅程 行程 旅途 日游 自由行 旅游 出游 日本 河口湖 攻略 travel trip itinerary fuji',
   board:
@@ -50,20 +51,23 @@ const tokens = (text: string) => {
   }
   return set
 }
-const corpus = kinds.map((k) => tokens(vocabulary[k]))
+const textKinds = kinds.filter((kind) => kind !== 'fusion')
+const corpus = textKinds.map((k) => tokens(vocabulary[k]))
 export function classify(prompt: string): Kind | undefined {
+  if (wantsFusion(prompt)) return 'fusion'
   const terms = tokens(prompt)
   const scores = corpus.map((termsOfKind, i) => {
     let score = 0
     for (const t of terms)
       if (termsOfKind.has(t)) {
         const df = corpus.filter((c) => c.has(t)).length
-        score += (1 + Math.log(kinds.length / df)) * (vocabulary[kinds[i]].split(' ').includes(t) ? 2 : 0.6)
+        score +=
+          (1 + Math.log(textKinds.length / df)) * (vocabulary[textKinds[i]].split(' ').includes(t) ? 2 : 0.6)
       }
     return score
   })
   const best = Math.max(...scores)
-  return best >= 3 ? kinds[scores.indexOf(best)] : undefined
+  return best >= 3 ? textKinds[scores.indexOf(best)] : undefined
 }
 const palette: Record<string, string> = {
   蓝: '#3167df',
@@ -99,14 +103,17 @@ function plan(prompt: string, previous: AppFile | undefined, variant: Variant, d
     radius.test(prompt)
   )
   const prior = previous?.kind
-  const detected = classify(prompt.replace(changeName, ''))
+  const detected =
+    classify(prompt.replace(changeName, '')) ?? (!prior && wantsFusion(prompt) ? 'fusion' : undefined)
   const isEdit = !!prior && /改成|改为|调到|改到|换成|再加|设为|增加|添加|调整/.test(prompt)
   const kind =
     prior && (style || !detected || isEdit) && !/新建|重新做|做一个|生成一个|创建一个/.test(prompt)
       ? prior
       : detected
   if (!kind || (previous && !prior && !detected))
-    throw Error('本地引擎支持旅行、看板、专注、记账、打卡和抽奖。试试示例，或在模型设置中连接大模型。')
+    throw Error(
+      '本地引擎支持 2048 数字合并、旅行、看板、专注、记账、打卡和抽奖。试试示例，或在模型设置中连接大模型。',
+    )
   const same = previous?.kind === kind
   const options: Options = same ? { ...previous.opts } : { variant }
   if (same && !style && !detected && !/\d|[一二三四五六七八九十]天|[一二三四五六七八九十]日/.test(prompt))
@@ -132,8 +139,8 @@ function plan(prompt: string, previous: AppFile | undefined, variant: Variant, d
   }
   return { kind, options }
 }
-function localFile(kind: Kind, opts: Options): AppFile {
-  let html = kind === 'travel' ? travel(opts) : recipe(kind, opts)
+function localFile(kind: Kind, opts: Options, render: (opts: Options) => string): AppFile {
+  let html = render(opts)
   if (opts.scale || opts.square)
     html = html.replace(
       /<\/head>/i,
@@ -334,7 +341,14 @@ export async function generate(
   const { kind, options } = plan(prompt, previous, variant, dual)
   planned('已选择「' + labels[kind] + '」的 ' + options.variant + ' 版布局。')
   const compiled = startStep(report, 'generate', '生成 index.html')
-  const file = localFile(kind, options)
+  const render =
+    kind === 'fusion'
+      ? (await import('./fusion-page')).fusionPage
+      : kind === 'travel'
+        ? travel
+        : (opts: Options) => recipe(kind, opts)
+  signal.throwIfAborted()
+  const file = localFile(kind, options, render)
   if (file.html === previous?.html && !dual)
     throw Error('当前版本已经是这个样式，或本地引擎无法完成这项修改。可换个要求，或连接大模型。')
   compiled('已在浏览器中生成「' + file.title + '」的单文件网页。')
@@ -342,7 +356,7 @@ export async function generate(
 }
 export function seed(): Project {
   const prompt = ideas.travel
-  const files = (['A', 'B'] as const).map((variant) => localFile('travel', { variant, prompt }))
+  const files = (['A', 'B'] as const).map((variant) => localFile('travel', { variant, prompt }, travel))
   return {
     ...blank(),
     name: '富士山漫游记',

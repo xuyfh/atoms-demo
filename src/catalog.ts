@@ -15,6 +15,7 @@ const examples = new Map<string, () => string>([
   ['team-1', () => teamPage],
 ])
 for (const kind of kinds) {
+  if (kind === 'fusion') continue
   for (const variant of ['A', 'B'] as const) {
     const opts = { variant, prompt: ideas[kind] }
     examples.set(kind + '-' + variant, () => (kind === 'travel' ? travel(opts) : recipe(kind, opts)))
@@ -22,6 +23,9 @@ for (const kind of kinds) {
 }
 
 export async function presetFor(html: string) {
+  if (html.includes('data-forma-fusion')) {
+    for (const key of ['fusion-A', 'fusion-B']) if ((await presetPage(key)) === html) return key
+  }
   for (const [key, render] of examples) if (render() === html) return key
   const webp = 'data:image/webp;base64,'
   const imageCount = html.match(/data:image\/webp;base64,/g)?.length ?? 0
@@ -47,6 +51,8 @@ export async function presetFor(html: string) {
 }
 
 export async function presetPage(key: string) {
+  if (key === 'fusion-A' || key === 'fusion-B')
+    return (await import('./fusion-page')).fusionPage({ variant: key === 'fusion-A' ? 'A' : 'B' })
   if (key === 'panorama-1') return (await import('./examples/panorama-page')).panoramaPage
   if (key === 'unbox-1') return (await import('./examples/unbox-page')).unboxPage
   if (key === 'layers-1') return (await import('./examples/layered-page')).layeredPage

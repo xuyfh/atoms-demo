@@ -1,5 +1,6 @@
 import { defineConfig } from 'vite'
 import { sceneAssets } from './server/scene-assets.mjs'
+import { standaloneFusion } from './server/standalone-react.mjs'
 import { handleApi } from './server/api.mjs'
 
 export default defineConfig({
@@ -7,6 +8,7 @@ export default defineConfig({
   build: { rollupOptions: { input: ['index.html', 'view.html'] } },
   plugins: [
     sceneAssets(),
+    standaloneFusion(),
     {
       name: 'forma-api',
       configureServer(server) {
