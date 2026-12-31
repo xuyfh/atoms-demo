@@ -307,7 +307,7 @@ export function Settings({
             </p>
             {guest.team && (
               <p className="muted">
-                远程团队按需求原文或确认后的计划生成离线单页应用，无需选择模板。应用数据保存在浏览器中，不接入外部服务。
+                远程团队按需求生成网页。需要多人共享时会生成后端规则并接入云数据库，持链接者可查看记录。普通页面的数据保存在本浏览器。
                 Mike 分配任务，可用 @ 指定成员。{deskTeamUsage}迭代时，主机会读取对应的原版网页。
               </p>
             )}
@@ -506,7 +506,9 @@ export function Projects({
           </div>
         ))}
       </div>
-      <p className="muted">项目及预览数据保存在当前浏览器中，清除网站数据后无法恢复。</p>
+      <p className="muted">
+        项目保存在当前浏览器。云应用的共享记录另存于服务端，清除浏览器数据会丢失本机身份。
+      </p>
     </Dialog>
   )
 }

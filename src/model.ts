@@ -83,6 +83,7 @@ export type Options = {
 export interface AppFile {
   desk?: true
   deskTeam?: true
+  backend?: string
   published?: string
   // Only a clone loses its original execution history. Refer to the img in
   // that immutable snapshot rather than storing a second copy of its bytes.
@@ -137,7 +138,8 @@ export function blank(): Project {
 }
 
 export const ideas: Record<Kind, string> = {
-  fusion: '请用 React 从零实现一个可玩的 2048 数字合并游戏，4×4 棋盘，方向键和滑动操作，记录分数、最高分，支持撤销和重新开始。',
+  fusion:
+    '请用 React 从零实现一个可玩的 2048 数字合并游戏，4×4 棋盘，方向键和滑动操作，记录分数、最高分，支持撤销和重新开始。',
   draw: '做一个节日礼物抽奖转盘，支持每日签到和查看礼物记录。',
   travel: '设计一个富士山三日游行程助手，带插画封面，能按天查看、添加行程和打卡。',
   board: '做一个项目任务看板，支持设置优先级、筛选和移动任务。',

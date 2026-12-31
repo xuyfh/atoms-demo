@@ -2,6 +2,7 @@ import { isDeskBrief } from '../src/desk-brief.mjs'
 import { guestRemaining, reserveGuest } from './guest-quota.mjs'
 import { TEAM_JOB_MS, PART_BYTES, MAX_DESK_PROMPT, validDeskPrompt } from '../src/desk-protocol.mjs'
 import { MAX_HTML, pageIssue } from './html.mjs'
+import { appRequest, prepareRelease } from './app-service.mjs'
 
 const day = 86400000
 const duration = 260000
@@ -166,6 +167,7 @@ async function verifyParts(sql, id, parts, digest) {
     fail(400, '作品文本编码有误。')
   }
   if (html.includes('\0') || pageIssue(html)) fail(400, '网页验证未通过。')
+  return html
 }
 async function input(request, limit) {
   if (!/^application\/json(?:;|$)/i.test(request.headers.get('content-type') || ''))
@@ -201,11 +203,16 @@ async function input(request, limit) {
 async function handle(request, env) {
   const { origin, pathname } = new URL(request.url)
   const action = pathname.match(/^\/api\/desk\/([a-z]+)$/)?.[1]
-  if (!action) fail(404, '没有该操作。')
+  const ticket = pathname.match(/^\/api\/apps\/([0-9a-f-]{36})$/)?.[1]
+  if (!action && !ticket) fail(404, '没有该操作。')
   if (request.method !== 'POST') fail(405, '只接受 POST。')
   const site = request.headers.get('sec-fetch-site')
   if (request.headers.get('origin') !== origin || (site && site !== 'same-origin'))
     fail(403, '仅支持本站请求。')
+  if (ticket) {
+    const { body } = await input(request, 16 * 1024)
+    return reply(await appRequest(ticket, body, request, env, fail))
+  }
   const db = env.DB,
     secret = env.FORMA_DESK_SECRET
   if (!db || typeof secret !== 'string' || secret.trim().length < 32) {
@@ -302,7 +309,7 @@ async function handle(request, env) {
         now,
       ),
       sql(
-        "UPDATE desk_jobs SET prompt=NULL,previous=NULL WHERE phase='reading' AND prompt IS NOT NULL AND " +
+        "UPDATE desk_jobs SET prompt=NULL,previous=CASE WHEN team=1 THEN previous END WHERE phase='reading' AND prompt IS NOT NULL AND " +
           owned,
         owner,
         now,
@@ -377,6 +384,7 @@ async function handle(request, env) {
     const { html, parts, digest } = body
     const failed = body.error === 'failed'
     const chunked = parts !== undefined || digest !== undefined
+    let cloudRelease
     const steps = stepsJSON(body.steps)
     if (failed ? html !== undefined || chunked : body.error !== undefined) fail(400, '交付状态无效。')
     if (chunked) {
@@ -390,7 +398,8 @@ async function handle(request, env) {
         fail(400, '作品信息无效。')
       if (!(await sql('SELECT 1 FROM desk_jobs WHERE team=1 AND ' + assigned, id, now, owner, now).first()))
         return reply({ ok: false, cancelled: true })
-      await verifyParts(sql, id, parts, digest)
+      const page = await verifyParts(sql, id, parts, digest)
+      cloudRelease = await prepareRelease({ sql, env, id, html: page, digest, assigned, owner, now })
     } else if (!failed && (!validPage(html) || pageIssue(html)))
       fail(400, '请提供完整且有效的网页或失败标记。')
     const hashValue = failed ? null : chunked ? asBase64(digest) : await hash(html)
@@ -435,8 +444,10 @@ async function handle(request, env) {
           end,
         ),
       )
+    if (cloudRelease) statements.push(cloudRelease.statement)
     statements.push(sql(release('id=? AND ' + owned + ' AND NOT (' + active + ')'), id, owner, end))
     const [finished] = await db.batch(statements)
+    if (cloudRelease && !finished.results.length) await cloudRelease.discard()
     return reply({ ok: !!finished.results.length, cancelled: !finished.results.length })
   }
   if (action === 'redeem') {
@@ -608,7 +619,7 @@ async function handle(request, env) {
   }
   if (action === 'read') {
     const job = await sql(
-      'SELECT phase,html,steps,parts,digest FROM desk_jobs WHERE id=? AND session_id=? AND expires>?',
+      'SELECT phase,html,steps,parts,digest,(SELECT ticket FROM app_releases WHERE job=desk_jobs.id) backend FROM desk_jobs WHERE id=? AND session_id=? AND expires>?',
       id,
       sid,
       now,
@@ -622,6 +633,7 @@ async function handle(request, env) {
     if (job.steps) data.steps = JSON.parse(job.steps)
     if (job.phase === 'done') {
       if (job.parts) {
+        if (job.backend) data.backend = job.backend
         data.parts = job.parts
         data.digest = Array.from(atob(job.digest), (c) => c.charCodeAt(0).toString(16).padStart(2, '0')).join(
           '',

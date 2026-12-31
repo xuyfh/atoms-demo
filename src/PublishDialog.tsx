@@ -147,7 +147,9 @@ export function PublishDialog({ file, version, dual, close, remember, exportPage
     try {
       const task = new AbortController()
       transfer.current = task
-      const fragment = await (large ? publishLarge(file.html, task.signal) : publish(file.html))
+      const fragment = file.backend
+        ? 'app=1.' + file.backend
+        : await (large ? publishLarge(file.html, task.signal) : publish(file.html))
       if (active.current) remember(fragment)
     } catch (e) {
       if (e instanceof LinkTooLong && shareMode()) setLarge(true)
@@ -208,7 +210,9 @@ export function PublishDialog({ file, version, dual, close, remember, exportPage
             </>
           ) : (
             <p className="publish-note">
-              任何拿到链接的人都能打开作品、查看网页源码。仅分享当前页面，不含对话和预览数据。请先检查页面中是否有隐私信息。
+              {file.backend
+                ? '此应用已连接云数据库。持链接的人可查看源码和已有记录，并按应用规则写入。旧版和新版共用数据。请勿填写敏感信息。'
+                : '任何拿到链接的人都能打开作品、查看网页源码。仅分享当前页面，不含对话和预览数据。请先检查页面中是否有隐私信息。'}
             </p>
           )}
           {error && <p role="alert">{error}</p>}
@@ -241,7 +245,7 @@ export function PublishDialog({ file, version, dual, close, remember, exportPage
             </div>
           </div>
           <p className="publish-note">
-            访客无需登录即可使用。
+            {file.backend ? '已连接云数据库，持链接者共享记录。' : '访客无需登录即可使用。'}
             {file.published?.startsWith('cloud=1.') && '链接内含解密密钥，请只发给可信任的人。'}
             后续修改会生成新链接，已发出的链接无法撤回。
           </p>

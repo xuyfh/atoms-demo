@@ -2,6 +2,7 @@ import { startStep, type Report } from './runs'
 import { appState } from './store'
 import { uid, type AppFile } from './model'
 import { designBridge } from './design'
+import { dbBridge } from './app-backend'
 
 export const permissions = 'allow-scripts allow-forms'
 const policy =
@@ -41,6 +42,7 @@ export function isolated(
   channel: string,
   editable = false,
   upgrade = false,
+  connected = false,
 ) {
   let initial = '{}'
   try {
@@ -52,6 +54,7 @@ export function isolated(
 <script>(() => {
   const channel=${JSON.stringify(channel)};
   const send=(type,data)=>parent.postMessage({channel,type,data},'*');
+  ${connected || html.includes('forma-backend') ? 'const connected=' + connected + ';' + dbBridge : ''}
   ${upgrade ? sceneBridge : ''}
   ${editable && id !== undefined ? designBridge : ''}
   if(${id === undefined}){

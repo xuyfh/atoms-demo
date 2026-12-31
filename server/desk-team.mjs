@@ -1,6 +1,7 @@
 import { buildPrompt } from '../src/buildPrompt.mjs'
 import { validDeskPrompt } from '../src/desk-protocol.mjs'
 import { teamReact } from './standalone-react.mjs'
+import { appSpec, backendIssue, needsService, serviceGuide } from './app-contract.mjs'
 import { codex } from './codex.mjs'
 import { generateImage, requestRaster } from './codex-image.mjs'
 import { MAX_HTML, pageIssue } from './html.mjs'
@@ -127,6 +128,9 @@ export async function generateDeskTeam(
     const delivery = await teamReact(prompt, previous)
     if (delivery) previous = delivery.previous
     const reuse = previous !== '' && validatePage(previous) > 0
+    const before = previous ? appSpec(previous) : undefined
+    const required = !!before || needsService(prompt)
+    const issue = (page) => disclosureIssue(page) || backendIssue(page, required, before)
     // A scene can use the layered image tool. It never replaces the brief.
     const split =
       !previous &&
@@ -134,7 +138,7 @@ export async function generateDeskTeam(
       !/扭蛋|转盘|无需生图|不要生图/.test(prompt) &&
       /圣诞|礼盒|盲盒|开盒/.test(prompt)
     const messages = [
-      { role: 'system', content: buildPrompt(variant, !!delivery) },
+      { role: 'system', content: buildPrompt(variant, !!delivery) + '\n' + serviceGuide(required) },
       ...(previous ? [{ role: 'assistant', content: previous }] : []),
       { role: 'user', content: prompt },
     ]
@@ -152,13 +156,18 @@ export async function generateDeskTeam(
         react: !!delivery,
         recipient,
         renderImage,
-        desk: { art: reuse ? 'reuse' : split ? 'split' : 'general', disclosureIssue },
+        desk: {
+          art: reuse ? 'reuse' : split ? 'split' : 'general',
+          disclosureIssue: issue,
+          backend: required,
+        },
       },
     )
     await onPhase('checking')
     stop.throwIfAborted()
     const html = output.trim()
     validatePage(html)
+    if (backendIssue(html, required, before)) throw Error()
     if (html === previous) throw Error()
     return delivery ? delivery.finish(html) : html
   } catch {

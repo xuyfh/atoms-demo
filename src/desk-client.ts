@@ -1,4 +1,5 @@
 import { deskBrief } from './desk-brief.mjs'
+import { validBackend } from './app-backend'
 import { MAX_DESK_PROMPT, PART_BYTES, TEAM_JOB_MS, validDeskPrompt } from './desk-protocol.mjs'
 import { digest } from './digest'
 import { MAX_HTML } from './limits.mjs'
@@ -296,7 +297,8 @@ export async function generateDesk(
         if (typeof html !== 'string' || !html) throw Error(malformed)
         deadline.throwIfAborted()
         void post('ack', { id }).catch(() => {})
-        return html
+        if (result.backend !== undefined && !validBackend(result.backend)) throw Error(malformed)
+        return { html, backend: result.backend }
       }
       if (phase === 'failed') throw Error('远程生成失败，请稍后重试。')
       if (phase === 'cancelled') throw Error('远程任务已取消。')

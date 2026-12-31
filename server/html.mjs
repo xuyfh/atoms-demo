@@ -31,7 +31,8 @@ export function pageIssue(html) {
     } catch {
       return '内联脚本有语法错误，请检查引号、括号和变量声明。'
     }
-    if (js.includes('localStorage')) hasStorage = true
+    if (js.includes('localStorage') || (js.includes('formaDB') && /\bid=["']forma-backend["']/.test(html)))
+      hasStorage = true
   }
   if (!hasStorage) return '需要用内联 JavaScript 实现真实交互，并使用 localStorage 保存和加载数据。'
 }

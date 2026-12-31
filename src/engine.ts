@@ -224,11 +224,18 @@ async function remote(
   const codex = service.mode === 'codex'
   const guest = service.mode === 'cloud' ? service.guest : undefined
   if (guest) {
-    const page = await generateDesk(guest.request, variant, guest.onRemaining, signal, report)
+    const { html: page, backend } = await generateDesk(
+      guest.request,
+      variant,
+      guest.onRemaining,
+      signal,
+      report,
+    )
     const team = guest.request.team
     return {
       ...remoteFile(page, variant, prompt, team ? deskTeamModel : deskModel, true),
       desk: true,
+      ...(backend ? { backend } : {}),
       ...(team ? { deskTeam: true as const } : {}),
     }
   }

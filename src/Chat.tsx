@@ -331,9 +331,7 @@ export function Chat({
   const remaining = guest?.remaining
   const exhausted = remaining === 0
   const request =
-    guest && !exhausted && input.trim()
-      ? deskRequest(input.trim(), file, guest, team, recipient)
-      : undefined
+    guest && !exhausted && input.trim() ? deskRequest(input.trim(), file, guest, team, recipient) : undefined
   const teamLock = guest?.trial
     ? '验收邀请仅支持团队模式。'
     : guest && file?.desk
@@ -956,7 +954,7 @@ export function Chat({
             {controls.team
               ? '主理人的 Mac 与 Codex 会收到' +
                 (brief ? '确认后的计划' : '需求原文') +
-                '，生成可离线运行的单页应用。' +
+                '，可为多人应用生成后端并接入云数据库。' +
                 deskTeamUsage
               : '演示会将支持的任务类型、参数和本次上版网页发送到主理人的 Mac 与 Codex。'}
             <b>请勿输入敏感信息。</b>
@@ -991,10 +989,24 @@ export function Chat({
       {landing && (
         <div className="examples">
           {guest
-            ? [labels.fusion, '圣诞互动抽奖小游戏', '计数器', '项目看板'].map((idea) => (
+            ? [
+                ...(remoteTeam ? ['多人活动报名'] : []),
+                labels.fusion,
+                '圣诞互动抽奖小游戏',
+                '计数器',
+                '项目看板',
+              ].map((idea) => (
                 <button
                   key={idea}
-                  onClick={() => fill(idea === labels.fusion ? ideas.fusion : '做一个' + idea)}
+                  onClick={() =>
+                    fill(
+                      idea === '多人活动报名'
+                        ? '用 React 做一个多人共享的周末徒步报名页，使用云数据库，限 8 个名额。填写昵称报名，实时显示名单和剩余名额。每个浏览器只能报名一次，只能取消自己的报名。初始名单为空。'
+                        : idea === labels.fusion
+                          ? ideas.fusion
+                          : '做一个' + idea,
+                    )
+                  }
                 >
                   {idea}
                 </button>

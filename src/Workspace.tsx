@@ -124,7 +124,7 @@ async function openTab(file: AppFile, warn: Props['warn']) {
   if (!tab) return warn('浏览器阻止了新标签页，请允许弹窗后重试。')
   tab.opener = null
   try {
-    await showPreview(tab, file.html)
+    await showPreview(tab, file.html, file.backend)
   } catch (err) {
     tab.close()
     warn(err instanceof Error ? err.message : '打开预览失败')

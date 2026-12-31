@@ -10,7 +10,7 @@ const viewer = () => new URL('./view.html', location.href)
 
 export function publicationUrl(fragment: string) {
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
-  const url = local ? new URL(publicViewer) : viewer()
+  const url = local && !fragment.startsWith('app=1.') ? new URL(publicViewer) : viewer()
   url.hash = fragment
   return url.href
 }
@@ -36,10 +36,10 @@ export async function publish(html: string) {
 
 // Large custom previews stay in the source tab's object URL store. The blob
 // itself is plain text; the viewer executes it only inside the normal sandbox.
-export async function showPreview(tab: Window, html: string) {
+export async function showPreview(tab: Window, html: string, backend?: string) {
   const url = viewer()
   try {
-    url.hash = await publish(html)
+    url.hash = backend ? 'app=1.' + backend : await publish(html)
   } catch (err) {
     if (!(err instanceof LinkTooLong)) throw err
     const objectUrl = URL.createObjectURL(new Blob([html], { type: previewType }))

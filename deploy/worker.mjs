@@ -8,7 +8,7 @@ export default {
   async fetch(request, env) {
     const { pathname } = new URL(request.url)
     if (pathname.startsWith('/api/cloud/')) return hostedApi(request, env)
-    if (pathname.startsWith('/api/desk/')) return deskApi(request, env)
+    if (pathname.startsWith('/api/desk/') || pathname.startsWith('/api/apps/')) return deskApi(request, env)
     if (pathname === '/api/config')
       return Response.json(
         { available: false, codex: false, team: false, models: [], desk: true },

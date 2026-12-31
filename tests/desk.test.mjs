@@ -9,7 +9,8 @@ import { setImmediate, setTimeout as delay } from 'node:timers/promises'
 import { createCoordinator } from '../server/desk-coordinator.mjs'
 import { createDeskRunner } from '../server/desk-runner.mjs'
 import sharp from 'sharp'
-import { fakeD1 } from './hosted-harness.mjs'
+import { fakeD1, fakeR2 } from './hosted-harness.mjs'
+import { appSpec, backendIssue } from '../server/app-contract.mjs'
 import { deskBrief } from '../src/desk-brief.mjs'
 import { deskApi } from '../server/desk.mjs'
 
@@ -31,7 +32,13 @@ function setup(t) {
   t.mock.method(Date, 'now', () => date)
   const sqlite = new DatabaseSync(':memory:')
   t.after(() => sqlite.close())
-  for (const name of ['0003_guest_quota', '0004_desk', '0005_desk_team', '0006_desk_trial_retry']) {
+  for (const name of [
+    '0003_guest_quota',
+    '0004_desk',
+    '0005_desk_team',
+    '0006_desk_trial_retry',
+    '0007_app_services',
+  ]) {
     const source = readFileSync(new URL('../drizzle/' + name + '.sql', import.meta.url), 'utf8')
     for (const sql of source.split('--> statement-breakpoint')) sqlite.prepare(sql.trim()).run()
   }
@@ -273,6 +280,84 @@ test('daily global budget spans all invitations, including cancelled jobs', asyn
 
 const team = { ...data, team: true, recipient: 'alex' }
 const sha = (value) => createHash('sha256').update(value).digest('hex')
+
+test('verified service pages keep the database across revisions, enforce ownership, and isolate new builds', async (t) => {
+  const { admin, bind, env, advance } = setup(t)
+  env.BUCKET = fakeR2()
+  const visitor = await bind()
+  const fields = { name: 'text' }
+  const spec = { tickets: { fields, limit: 2, write: 'own', unique: ['name'], onePerVisitor: true } }
+  const page = () =>
+    '<!doctype html><html><head><title>QA</title></head><body><script type="application/json" id="forma-backend">' +
+    JSON.stringify(spec) +
+    '</script><script>window.formaDB.list("tickets")</script></body></html>'
+  const initial = page()
+  const deploy = async (previous) => {
+    advance(11000)
+    await admin('poll')
+    const { id } = await visitor('submit', {
+      ...team,
+      prompt: '多人共享报名名单',
+      previousDigest: previous && sha(previous),
+    })
+    const job = (await admin('poll')).job
+    assert.equal(job.id, id)
+    const html = page(),
+      digest = sha(html)
+    await admin('put', { id, index: 0, part: split(html)[0] })
+    await admin('finish', { id, digest, parts: 1, steps: [] })
+    const { backend } = await visitor('read', { id })
+    await visitor('ack', { id })
+    assert.ok(backend)
+    return backend
+  }
+  const client = crypto.randomUUID(),
+    other = crypto.randomUUID()
+  const call = async (ticket, user, action, body = {}, status = 200) => {
+    const res = await deskApi(
+      new Request(base + '/api/apps/' + ticket, {
+        method: 'POST',
+        headers: { origin: base, 'content-type': 'application/json', 'x-forma-visitor': user },
+        body: JSON.stringify({ name: 'tickets', action, ...body }),
+      }),
+      env,
+    )
+    const payload = await res.json()
+    assert.equal(res.status, status, payload.error)
+    assert(!JSON.stringify(payload).includes(client))
+    return payload
+  }
+  const one = await deploy()
+  assert.equal((await call(one, client, 'page')).html, initial)
+  const row = (await call(one, client, 'create', { data: { name: 'Alpha' } })).rows[0]
+  assert.equal(row.mine, true)
+  assert.equal((await call(one, other, 'list')).rows[0].mine, false)
+  await call(one, client, 'create', { data: { name: 'Beta' } }, 409)
+  await call(one, other, 'create', { data: { name: 'Alpha' } }, 409)
+  await call(one, other, 'remove', row, 403)
+  await call(one, other, 'update', row, 403)
+  await call(one, other, 'create', { data: { name: 'Bee', unknown: 1 } }, 400)
+  fields.note = 'text?'
+  const two = await deploy(initial)
+  assert.notEqual(one, two)
+  assert.deepEqual((await call(two, client, 'list')).rows, [row])
+  const next = (await call(two, client, 'update', { ...row, data: { note: 'Ready' } })).rows[0]
+  assert.equal(next.data.note, 'Ready')
+  await call(two, client, 'remove', row, 409)
+  const last = await Promise.allSettled(
+    ['Beta', 'Gamma'].map((name) => call(two, crypto.randomUUID(), 'create', { data: { name } })),
+  )
+  assert.equal(last.filter((x) => x.status === 'fulfilled').length, 1)
+  assert.equal((await call(one, other, 'list')).rows.length, 2)
+  await call(two, client, 'remove', next)
+  assert.equal((await call(one, other, 'list')).rows.length, 1)
+  const separate = await deploy()
+  assert.deepEqual((await call(separate, client, 'list')).rows, [])
+  assert.equal(backendIssue(initial, true), undefined)
+  assert.match(backendIssue(html, true), /后端|共享/)
+  spec.tickets.write = 'shared'
+  assert.match(backendIssue(page(), true, appSpec(initial)), /权限/)
+})
 
 test('public access is opt-in, signed and limited to a fixed seven days, including direct submissions', async (t) => {
   const { admin, client, visitor, env, sqlite, advance } = setup(t)

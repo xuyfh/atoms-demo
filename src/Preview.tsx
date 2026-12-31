@@ -5,6 +5,7 @@ import { type AppFile, uid } from './model'
 import { Dialog } from './Dialogs'
 import { editableText, isDesignTarget, type DesignMode, type DesignTarget, type TextEdit } from './design'
 import { isolated, permissions } from './sandbox'
+import { appRelay } from './app-backend'
 import { originalScene, type PreviewUpgrade } from './original'
 import './design.css'
 
@@ -19,7 +20,7 @@ export function Preview({
   jump,
   upgrade,
 }: {
-  file: Pick<AppFile, 'id' | 'html'> & { opts?: AppFile['opts'] }
+  file: Pick<AppFile, 'id' | 'html' | 'backend'> & { opts?: AppFile['opts'] }
   warn: (message: string) => void
   transient?: boolean
   design?: DesignMode
@@ -48,6 +49,8 @@ export function Preview({
     frame.current = editable ? channel : ''
     const node = ref.current!
     const lifetime = new AbortController()
+    const relay =
+      file.backend && !transient ? appRelay(node, channel, file.backend, lifetime.signal) : undefined
     let state: 'idle' | 'loading' | 'sent' | 'retry' = 'idle'
     async function loadScene() {
       if (!upgrade || lifetime.signal.aborted || state === 'loading' || state === 'sent') return
@@ -69,6 +72,10 @@ export function Preview({
       if (event.source !== node.contentWindow || event.origin !== 'null' || event.data?.channel !== channel)
         return
       const { type, data } = event.data
+      if (type === 'db-request') {
+        void relay?.(data)
+        return
+      }
       if (upgrade && type === 'scene-ready' && state === 'idle') void loadScene()
       if (upgrade && type === 'scene-failed' && state === 'sent') {
         state = 'retry'
@@ -116,7 +123,7 @@ export function Preview({
     setError('')
     setRetry(undefined)
     setEdit(undefined)
-    node.srcdoc = isolated(file.html, file.id, channel, editable, !!upgrade)
+    node.srcdoc = isolated(file.html, file.id, channel, editable, !!upgrade, !!relay)
     return () => {
       lifetime.abort()
       pending.current++
@@ -126,6 +133,7 @@ export function Preview({
   }, [
     file.html,
     file.id,
+    file.backend,
     editable,
     transient,
     upgrade?.src,

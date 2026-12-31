@@ -5,10 +5,11 @@ import { cloud } from './cloud-api'
 import { viewerContent } from './publish'
 import { quickPage, sceneFor } from './scenes'
 import { digest } from './digest'
+import { openApp } from './app-backend'
 import type { PreviewUpgrade } from './original'
 import './view.css'
 
-type Page = { html: string; id: string; local: boolean; upgrade?: PreviewUpgrade }
+type Page = { html: string; id: string; local: boolean; upgrade?: PreviewUpgrade; backend?: string }
 
 function Viewer() {
   const [page, setPage] = useState<Page>()
@@ -17,6 +18,11 @@ function Viewer() {
   useEffect(() => {
     const fragment = location.hash.slice(1)
     async function load() {
+      if (fragment.startsWith('app=1.')) {
+        const page = await openApp(fragment.slice(6))
+        document.title = '云端共享应用 · Forma'
+        return setPage(page)
+      }
       const site = new URLSearchParams(location.search).get('site') === '1'
       if (site || /^live=[a-f0-9-]{36}$/.test(fragment)) {
         const { html, name } = await cloud<{ html: string; name: string }>(
@@ -50,7 +56,13 @@ function Viewer() {
             Forma
           </a>
           <span>{page?.local ? '本机预览' : '用户分享的作品'}</span>
-          <small>{page?.local ? '此地址仅供本机临时预览' : '数据仅保存在此浏览器'}</small>
+          <small>
+            {page?.backend
+              ? '云端共享 · 持链接者可见'
+              : page?.local
+                ? '此地址仅供本机临时预览'
+                : '数据仅保存在此浏览器'}
+          </small>
         </nav>
       )}
       {warning && <aside role="alert">{warning}</aside>}

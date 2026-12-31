@@ -12,17 +12,23 @@ import { deskApi } from '../server/desk.mjs'
 import { createDeskEvents } from '../server/desk-events.mjs'
 import { PART_BYTES } from '../src/desk-protocol.mjs'
 import { deskBrief } from '../src/desk-brief.mjs'
-import { fakeD1 } from './hosted-harness.mjs'
+import { fakeD1, fakeR2 } from './hosted-harness.mjs'
 
 const dist = new URL('../dist/', import.meta.url)
 await access(new URL('index.html', dist))
 const sqlite = new DatabaseSync(':memory:')
-for (const name of ['0003_guest_quota', '0004_desk', '0005_desk_team', '0006_desk_trial_retry']) {
+for (const name of [
+  '0003_guest_quota',
+  '0004_desk',
+  '0005_desk_team',
+  '0006_desk_trial_retry',
+  '0007_app_services',
+]) {
   const source = await readFile(new URL('../drizzle/' + name + '.sql', import.meta.url), 'utf8')
   for (const sql of source.split('--> statement-breakpoint')) sqlite.prepare(sql.trim()).run()
 }
 const key = crypto.randomUUID()
-const env = { DB: fakeD1(sqlite), FORMA_DESK_SECRET: key }
+const env = { DB: fakeD1(sqlite), BUCKET: fakeR2(), FORMA_DESK_SECRET: key }
 const errors = []
 const received = []
 const server = createServer(async (req, res) => {
@@ -84,7 +90,7 @@ async function openBrowser() {
         if (pathname === '/api/config') return route.fulfill({ json: { available: false, desk: true } })
         const file = pathname === '/' ? 'index.html' : pathname.slice(1)
         if (
-          /^(?:index\.html|[\w-]+\.svg|publish\/(?:video|web|game|slides)\.svg|assets\/[\w.-]+\.\w+)$/.test(
+          /^(?:index\.html|view\.html|[\w-]+\.svg|publish\/(?:video|web|game|slides)\.svg|assets\/[\w.-]+\.\w+)$/.test(
             file,
           )
         )
@@ -92,7 +98,7 @@ async function openBrowser() {
       }
       if (
         request.method() === 'POST' &&
-        /^\/api\/desk\/(redeem|status|submit|read|part|ack|cancel)$/.test(pathname)
+        /^\/api\/(?:desk\/(?:redeem|status|submit|read|part|ack|cancel)|apps\/[a-f0-9-]{36})$/.test(pathname)
       )
         return route.continue()
     }
@@ -417,7 +423,14 @@ try {
   const swapRequest =
     '  用 React 做一个社区衣物交换站「衣来衣往」，背景画成手绘衣架。\n点「收到一件」就多一件衣物，显示累计件数。  '
   const swapRevision = '把「收到一件」换成「收到一包」，每包折算成２件衣物。\n之前收到的衣物仍算在内。'
-  const swapPage = (n, label) => teamPage(n, { title: '衣来衣往', key: 'garments', label })
+  const swapPage = (n, label) =>
+    teamPage(n, { title: '衣来衣往', key: 'garments', label }).replace(
+      '</body>',
+      '<script type="application/json" id="forma-backend">{"bags":{"fields":{"count":"number"},"limit":5,"write":"own"}}</script>' +
+        '<button id="cloud">登记</button><span id="rows"></span><script>' +
+        'formaDB.watch("bags",items=>document.getElementById("rows").textContent=items.map(x=>x.mine?"自有":"共享").join(","));' +
+        'document.getElementById("cloud").onclick=()=>formaDB.create("bags",{count:1});</script></body>',
+    )
   const swapFirst = swapPage(1, '收到一件')
   const swapSecond = swapPage(2, '收到一包')
   const initial = await teamJob(swapRequest)
@@ -429,6 +442,8 @@ try {
   assert.equal(await latest.locator('img[alt="衣架插画"]').first().getAttribute('src'), png)
   await frame.getByRole('button', { name: '收到一件' }).click()
   await counter(1).waitFor()
+  await frame.getByRole('button', { name: '登记' }).click()
+  await frame.getByText('自有', { exact: true }).waitFor()
   await page.reload()
   await remoteTeam.waitFor()
   await help.filter({ hasText: '剩余 5 次' }).waitFor()
@@ -438,6 +453,21 @@ try {
   await counter(1).waitFor()
   await frame.getByRole('button', { name: '收到一包' }).click()
   await counter(3).waitFor()
+  await frame.getByText('自有', { exact: true }).waitFor()
+  await button('发布').click()
+  await button('立即上线').click()
+  const url = await page.getByLabel('作品链接').inputValue()
+  assert.ok(url.startsWith(origin + '/view.html#app=1.'))
+  await button('关闭').click()
+  const reader = await openBrowser()
+  await reader.goto(url)
+  const shared = reader.frameLocator('iframe')
+  await shared.getByText('共享', { exact: true }).waitFor()
+  await shared.getByRole('button', { name: '登记' }).click()
+  await shared.getByText('共享,自有', { exact: true }).waitFor()
+  await frame.getByText('自有,共享', { exact: true }).waitFor()
+  await reader.close()
+  console.log('PASS · 云记录跨版本保留，独立浏览器通过发布链接读写，工作台自动同步')
   assert.equal(
     received.slice(beforePublic).some((r) => r.path.endsWith('/redeem')),
     false,

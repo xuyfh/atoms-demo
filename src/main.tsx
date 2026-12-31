@@ -546,13 +546,16 @@ function App() {
           files: [copy],
           chosen: 0,
           prompt: '克隆「' + project.name + '」版本 ' + (index + 1),
-          summary: '已复制所选版本，可以独立编辑和发布。',
+          summary: base.backend
+            ? '已复制所选版本，副本与原版共用云端记录。'
+            : '已复制所选版本，可以独立编辑和发布。',
         },
       ],
     })
   }
   function edit(html: string, summary: string) {
     if (!file || controller.current || html === file.html) return
+    if (file.backend) return warn('云应用需要同时校验前端和后端规则，请用远程团队对话修改。')
     if (new Blob([html]).size > MAX_HTML) {
       warn('未保存修改，单文件网页不能超过 ' + PAGE_LIMIT_LABEL + '。')
       return
@@ -638,9 +641,7 @@ function App() {
     function onRemaining(value: number) {
       balance = Math.min(balance ?? value, value)
       const remaining = balance
-      setCapabilities((prior) =>
-        prior.guest ? { ...prior, guest: { ...prior.guest, remaining } } : prior,
-      )
+      setCapabilities((prior) => (prior.guest ? { ...prior, guest: { ...prior.guest, remaining } } : prior))
     }
     const provider = request
       ? { ...service, guest: { request, onRemaining } }
@@ -1112,16 +1113,30 @@ function App() {
           <button onClick={publish}>
             <Share2 />
             <span>
-              通过链接分享<small>发布后，持链接的人可以打开和使用作品。</small>
+              通过链接分享
+              <small>
+                {file.backend
+                  ? '持链接者可读取共享记录，并按应用规则写入。'
+                  : '发布后，持链接的人可以打开和使用作品。'}
+              </small>
             </span>
           </button>
           <button onClick={() => setModal('export')}>
             <Download />
             <span>
-              导出 HTML 文件<small>保存为独立网页，可离线打开或自行发送。</small>
+              导出 HTML 文件
+              <small>
+                {file.backend
+                  ? '仅导出源码和后端声明。在线使用请分享链接。'
+                  : '保存为独立网页，可离线打开或自行发送。'}
+              </small>
             </span>
           </button>
-          <small>分享与导出不包含项目对话和预览中填写的数据。</small>
+          <small>
+            {file.backend
+              ? '云端记录会在各版本间共享。请勿录入隐私信息。'
+              : '分享与导出不包含项目对话和预览中填写的数据。'}
+          </small>
         </Dialog>
       )}
       {modal === 'projects' && (
@@ -1145,7 +1160,10 @@ function App() {
         <Dialog title="导出独立网页" onClose={close}>
           <p>
             将「{project.name}」v{project.active + 1}
-            {rev.files.length > 1 ? ' · 方案 ' + file.opts.variant : ''} 导出为单个 HTML 文件，可离线打开。
+            {rev.files.length > 1 ? ' · 方案 ' + file.opts.variant : ''}{' '}
+            {file.backend
+              ? '导出前端源码和后端规则。云端数据不随文件导出，运行时请用在线链接。'
+              : '导出为单个 HTML 文件，可离线打开。'}
           </p>
           <p className="muted">
             文件包含应用源码，不含本机的对话、密钥或预览中录入的数据。导出后将脱离预览沙箱，请先检查生成的代码。
